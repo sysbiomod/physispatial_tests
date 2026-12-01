@@ -175,6 +175,36 @@ Quita el tramo del prisma que queda detrás del tejido y, con él, parte del dom
 
 **Oxígeno al recortar.** El oxígeno tiene condiciones de Dirichlet (38 mmHg) en todas las caras del dominio, así que al subir `x_min` esa cara queda más cerca del tejido. Las células no consumen oxígeno (no tienen `uptake_rate`; sólo hay intercambio pasivo) y las caras y,z ya están a menos de 110 µm de cualquier célula. Se comprobó con dos ejecuciones de 20 min con el mismo tejido (frente a 490 µm, 200 µm de tejido), una con el prisma recortado a 700 µm y otra con el prisma entero: en el interior del tubo el oxígeno sube como mucho 0,21 mmHg (sin recorte va de 37,5 a 37,8 mmHg) y el fármaco cambia menos de 4e-5 veces C. El oxígeno sólo actúa sobre las células a través de la proliferación (proporcional a pO2 - 5 entre 5 y 160 mmHg, así que 0,21 mmHg son un 0,6 % como mucho) y de la hipoxia y la necrosis (umbrales de 15 y 5 mmHg, muy por debajo de 37 mmHg). Si el recorte mueve el frente, será por tener menos tejido detrás, no por el oxígeno; eso se comprueba en la tarea 4.
 
+### Parar al llegar al estacionario (`--stop-at-ss`) y análisis fuera de línea
+
+`physispatial_tools/steady_state.py` lee los estados guardados (`outputNNNNNNNN.xml` y su `_cells.mat`, con las etiquetas de columnas del XML, sin pcdl; necesita NumPy y SciPy) y calcula por estado:
+
+- células vivas (`dead` = 0);
+- d_min: distancia media a la fuente de las 20 células vivas más cercanas, con distancia = 510 - x (centro de la placa de fuentes);
+- perfil de supervivencia: células vivas por intervalos de 40 µm de distancia a la fuente (25 intervalos; las que quedan a más de 1.000 µm cuentan en el último), dividido por el intervalo más poblado.
+
+Criterio (el acordado), sobre la ventana de los últimos 30 estados guardados (2.900 min con `--save-interval 100`):
+
+- células vivas y d_min: CV < 5 % y |cambio por pendiente| < 5 %, con cambio por pendiente = 100 · b · (t_final - t_inicial) / media, donde b es la pendiente de la regresión lineal frente al tiempo;
+- perfil: en cada intervalo, desviación típica < 0,05 y |b · (t_final - t_inicial)| < 0,05;
+- sólo cuentan las ventanas que empiezan con el fármaco ya encendido (`--drug-time`).
+
+Con `--stop-at-ss`, `run.py` evalúa el criterio cada vez que aparece un estado nuevo (mira cada 5 s). Cuando se cumple en `--ss-sustained` ventanas seguidas (por defecto 10, para no parar en mesetas falsas como las de C = 1,6e-5 y 2e-5 a 5.000 min), termina la simulación justo después de un estado completo. El manifest queda en `STOPPED_AT_STEADY_STATE` y se escriben `steady_state.json` y `steady_state.csv`. Si llega a `max_time` sin cumplirlo, queda en `FINISHED` con `steady_state.reached` = false. Tiempos que se guardan:
+
+- `ss_time`: final de la primera ventana de la racha que hace parar (el "tiempo hasta el estacionario"; es el `sustained_ss_time` de Rafa);
+- `first_ss_time`: final de la primera ventana que cumple, aunque luego deje de cumplir;
+- `last_state_time`: estado en que se decide parar (`ss_time` + 9 estados con el valor por defecto). Con guardados muy seguidos la simulación puede haber escrito algún estado más antes de pararse; `states_on_disk` lo indica.
+
+La configuración del criterio se guarda en el manifest al preparar, así que una ejecución preparada con `--prepare-only` también se para sola. El análisis fuera de línea de una ejecución terminada da una fila por ejecución con las mismas columnas que `resultados_ss.csv` de Rafa:
+
+```bash
+python3 -B physispatial_tools/steady_state.py physispatial_runs/<ejecución> [más carpetas] --csv resumen_ss.csv
+```
+
+Los parámetros del criterio se pueden cambiar (`--window`, `--sustained`, `--source-x`, `--ddof`, etc.). Ambos modos avisan cuando el frente estacionario queda a menos de 20 µm del frente inicial: puede que el tejido empezara demasiado lejos de la fuente y no haya tenido que moverse.
+
+Pendiente de confirmar con el script de Rafa: la desviación típica (aquí con ddof = 0), el origen de la distancia (aquí x = 510) y qué hace con las células a más de 1.000 µm.
+
 Ejemplo (configuración rápida para C = 1,2e-6: tejido compactado con el frente a 490 µm, 200 µm de tejido por detrás y el resto de la configuración de referencia):
 
 ```bash
@@ -182,7 +212,7 @@ python3 -B physispatial_tools/run.py --geometry prism --population BM0 \
   --diffusion 1250 --concentration 1.2e-6 --seed 42 --threads 1 \
   --apoptosis-rate 6e-5 --save-interval 100 --no-svg --drug-time 0 --max-time 30000 \
   --initial-tissue compact --tissue-front-distance 490 --tissue-depth 200 \
-  --source-footprint tube --name prisma_rapida_C1.2e-6
+  --source-footprint tube --stop-at-ss --name prisma_rapida_C1.2e-6
 ```
 
 ## 5. Salidas
@@ -201,6 +231,7 @@ Misma receta que en el portátil, cargando antes el módulo de GCC (≥ 11) y co
 python3 -B physispatial_tools/validate_integration.py   # 17 comprobaciones estáticas y de interfaz
 python3 -B physispatial_tools/test_sweeps.py            # 4 comprobaciones de barridos
 python3 -B physispatial_tools/test_tfm_options.py       # 34 comprobaciones de las opciones del TFM
+python3 -B physispatial_tools/test_steady_state.py      # 12 comprobaciones del criterio de estacionario (necesita NumPy y SciPy)
 ```
 
 GitHub Actions ([.github/workflows/physispatial.yml](.github/workflows/physispatial.yml)) compila las tres geometrías, pasa estas comprobaciones y hace el smoke run del prisma en cada push a `main` y en cada pull request. Cilindro y esfera no caben en la memoria de un runner estándar.

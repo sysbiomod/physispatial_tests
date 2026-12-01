@@ -9,6 +9,7 @@ Model parameters for the ABC: --apoptosis-rate (all cell definitions), --drug-ha
 (--cell-spacing, --tissue-front-distance or --tissue-front-from-law with --c-star and
 --front-margin) and a prism cut behind the tissue (--prism-length or --tissue-depth), which
 moves the ECM end cap and domain/x_min and regenerates the voxel-index TSV files.
+--stop-at-ss stops the run when the agreed steady-state criterion holds (steady_state.py).
 Without these options the behaviour is identical to the original run.py."""
 import argparse,csv,datetime,fcntl,hashlib,json,math,os,random,re,shutil,subprocess,sys,time
 from pathlib import Path
@@ -135,8 +136,20 @@ def prepare(geometry,population,diffusion=None,concentration=None,seed=None,thre
             max_time=None,drug_time=None,initial_tissue='original',cells_file=None,fill_fraction=None,source_footprint='original',*,
             apoptosis_rate=None,drug_half_max=None,drug_hill=None,decay=None,save_interval=None,
             cell_spacing=None,tissue_front_distance=None,tissue_front_from_law=False,c_star=None,front_margin=None,
-            prism_length=None,tissue_depth=None,no_svg=False):
+            prism_length=None,tissue_depth=None,no_svg=False,stop_at_ss=False,ss_window=None,ss_sustained=None):
     if geometry not in GEOMETRIES or population not in POPULATIONS:raise ValueError('Invalid geometry/population')
+    # Parar al llegar al estacionario (tarea 2): la configuración del criterio va al manifest y execute() la usa.
+    stop_criterion=None
+    if (ss_window is not None or ss_sustained is not None) and not stop_at_ss:raise ValueError('--ss-window and --ss-sustained only apply with --stop-at-ss')
+    if stop_at_ss:
+        if geometry!='prism':raise ValueError('--stop-at-ss applies only to the prism (d_min is measured from the source plate at x=510)')
+        for flag,value,low in [('--ss-window',ss_window,3),('--ss-sustained',ss_sustained,1)]:
+            if value is not None and (int(value)!=value or value<low):raise ValueError(f'{flag} must be an integer >={low}')
+        try:import steady_state
+        except ImportError as error:raise ValueError(f'--stop-at-ss needs numpy and scipy ({error})')
+        stop_criterion=dict(steady_state.CRITERION)
+        if ss_window is not None:stop_criterion['window']=int(ss_window)
+        if ss_sustained is not None:stop_criterion['sustained']=int(ss_sustained)
     # Parámetros del modelo y del guardado (todas las geometrías): finitos y > 0.
     for flag,value in [('--apoptosis-rate',apoptosis_rate),('--drug-half-max',drug_half_max),('--drug-hill',drug_hill),
                        ('--decay',decay),('--save-interval',save_interval)]:
@@ -296,6 +309,10 @@ def prepare(geometry,population,diffusion=None,concentration=None,seed=None,thre
         files[name]=sha(run/p)
     horizon=float(root.findtext('overall/max_time'));activation=float(root.findtext('user_parameters/time_remove_o2'))
     if activation>=horizon and smoke_minutes is None:print(f'WARNING: drug activation at {activation:g} min is not before max_time {horizon:g} min; the drug never switches on',file=sys.stderr)
+    interval=float(root.findtext('save/full_data/interval'))
+    if stop_criterion is not None and interval!=100:
+        print(f'WARNING: --stop-at-ss uses a window of {stop_criterion["window"]} saved states; the agreed criterion assumes a save every 100 min '
+              f'({stop_criterion["window"]*100-100:g} min), this run saves every {interval:g} min',file=sys.stderr)
     positions=root.find('initial_conditions/cell_positions');cells_csv=None;n_cells=None
     if geometry in CELLS_FROM_CSV and positions is not None and positions.get('enabled','false').lower()=='true':
         cells_csv=str(Path(positions.findtext('folder').strip())/positions.findtext('filename').strip())
@@ -313,7 +330,7 @@ def prepare(geometry,population,diffusion=None,concentration=None,seed=None,thre
       apoptosis_rate=(lambda v:v[0] if len(v)==1 else v)(sorted({float(n.text) for n in apoptosis_nodes})),
       drug_half_max=float(root.findtext('user_parameters/drug_X_half_max')),drug_hill=float(root.findtext('user_parameters/drug_X_Hill_coeff')),
       decay=float(root.findtext(drug+'decay_rate')),save_interval=float(root.findtext('save/full_data/interval')),
-      svg_enabled=root.findtext('save/SVG/enable','').strip().lower()=='true',
+      svg_enabled=root.findtext('save/SVG/enable','').strip().lower()=='true',stop_at_ss=stop_criterion,
       cell_spacing=cell_spacing if compact else None,jitter=COMPACT_JITTER if compact else None,
       tissue_front_distance=tissue_front_distance if compact else None,tissue_front_law=front_law,
       prism_length=prism_length,tissue_depth=tissue_depth,domain_x_min=domain[0],
@@ -346,7 +363,40 @@ def build(geometry,population,jobs=2):
         record.write_text(json.dumps(dict(geometry=geometry,population=population,source_fingerprint=tag,
            compiler=version,architecture='x86-64',MAXNODES=256,executable_sha256=sha(executable)),indent=2))
         return executable
-def execute(run,jobs=2,timeout=None,memory_gb=None):
+def run_until_steady_state(command,run,env,log,timeout,cap,monitor,poll_seconds):
+    """Lanza la simulación y, cada poll_seconds, evalúa los estados nuevos. Cuando el criterio se cumple
+    durante las ventanas seguidas que pide el manifest, termina el proceso (SIGTERM). Sólo se para justo
+    después de leer un estado completo; los estados anteriores quedan intactos. Devuelve (código, parada)."""
+    proc=subprocess.Popen(command,cwd=run,env=env,stdout=log,stderr=subprocess.STDOUT,preexec_fn=cap);started=time.monotonic();stopped=False
+    try:
+        while True:
+            try:proc.wait(timeout=poll_seconds)
+            except subprocess.TimeoutExpired:pass
+            running=proc.poll() is None
+            if monitor.poll() and running:stopped=True;break
+            if not running:break
+            if timeout is not None and time.monotonic()-started>timeout:raise subprocess.TimeoutExpired(command,timeout)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()
+    return proc.returncode,stopped
+def write_steady_state(run,m,monitor):
+    """Resumen del estacionario en el manifest, en steady_state.json y en steady_state.csv (columnas de Rafa)."""
+    import steady_state
+    summary=monitor.summary();m['steady_state']=summary
+    # El monitor mira cada pocos segundos: con guardados muy seguidos puede haber estados posteriores al de la parada.
+    summary['states_on_disk']=len(steady_state.output_states(run/'output'))
+    for w in summary['warnings']:print('WARNING: '+w,file=sys.stderr)
+    (run/'steady_state.json').write_text(json.dumps(summary,indent=2))
+    if monitor.states:
+        last=monitor.evaluations[-1] if monitor.evaluations else None
+        row=steady_state.rafa_row(run.name,m['concentration'],m['seed'],monitor.states,monitor,monitor.streak_start if last and last['ss'] else None,monitor.cfg)
+        with (run/'steady_state.csv').open('w',newline='') as f:
+            writer=csv.DictWriter(f,fieldnames=steady_state.RAFA_COLUMNS,lineterminator='\n');writer.writeheader()
+            writer.writerow({k:('' if row.get(k) is None else row.get(k)) for k in steady_state.RAFA_COLUMNS})
+def execute(run,jobs=2,timeout=None,memory_gb=None,poll_seconds=5.0):
     run=Path(run).resolve();manifest_path=run/'run_manifest.json';m=json.loads(manifest_path.read_text())
     if m['state']!='PREPARED' or any((run/'output').iterdir()):raise ValueError('Refusing an already-started or nonempty run')
     assert sha(run/'config/run.xml')==m['run_xml_sha256']
@@ -360,18 +410,26 @@ def execute(run,jobs=2,timeout=None,memory_gb=None):
         if not math.isfinite(memory_gb) or memory_gb<=0:raise ValueError('Invalid memory cap')
         import resource
         def cap():resource.setrlimit(resource.RLIMIT_AS,(int(memory_gb*1024**3),int(memory_gb*1024**3)))
+    monitor=None;stopped=False
+    if m.get('stop_at_ss') is not None:
+        import steady_state
+        monitor=steady_state.Monitor(run/'output',m['stop_at_ss'],m['drug_activation_time'])
     try:
         with (run/'simulation.log').open('x') as log:
-            result=subprocess.run([str(executable),'config/run.xml'],cwd=run,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=timeout,preexec_fn=cap)
-        m.update(returncode=result.returncode,state='FINISHED' if result.returncode==0 else 'FAILED')
-        if result.returncode==0:
+            command=[str(executable),'config/run.xml']
+            if monitor is None:returncode=subprocess.run(command,cwd=run,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=timeout,preexec_fn=cap).returncode
+            else:returncode,stopped=run_until_steady_state(command,run,env,log,timeout,cap,monitor,poll_seconds)
+        m.update(returncode=returncode,state='FINISHED' if returncode==0 else 'FAILED')
+        if stopped:m.update(state='STOPPED_AT_STEADY_STATE',final_time=monitor.states[-1]['time'])
+        elif returncode==0:
             try:
                 actual=float(ET.parse(run/'output/final.xml').findtext('.//current_time'));m['final_time']=actual
                 if actual<m['max_time']-1e-8:m['state']='INCOMPLETE'
             except (OSError,ET.ParseError,ValueError):m['state']='INCOMPLETE'
     except subprocess.TimeoutExpired:m.update(state='TIMEOUT',returncode=None)
+    if monitor is not None:write_steady_state(run,m,monitor)
     m['wall_seconds']=time.monotonic()-started;manifest_path.write_text(json.dumps(m,indent=2))
-    if m['state']!='FINISHED':raise RuntimeError('Not completed: '+str(run))
+    if m['state'] not in ('FINISHED','STOPPED_AT_STEADY_STATE'):raise RuntimeError('Not completed: '+str(run))
     return run
 def main():
     p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter);p.add_argument('--geometry',choices=GEOMETRIES,required=True)
@@ -394,6 +452,11 @@ def main():
     m.add_argument('--save-interval',type=float,help='save/full_data/interval (min) between output*.xml/.mat states; original 1000')
     m.add_argument('--no-svg',action='store_true',help='save/SVG/enable=false, for a consistent XML only: the prism main.cpp never writes '
                    'snapshot SVGs during the run and always writes initial.svg, legend.svg and final.svg, so this does not change the cost')
+    s=p.add_argument_group('Stop at steady state (prism; needs numpy and scipy)')
+    s.add_argument('--stop-at-ss',action='store_true',help='evaluate the steady-state criterion (physispatial_tools/steady_state.py) on every new saved state and '
+                   'stop the run once it holds for --ss-sustained consecutive windows; state STOPPED_AT_STEADY_STATE, summary in steady_state.json/.csv')
+    s.add_argument('--ss-window',type=int,help='saved states per window; default 30 (2900 min with --save-interval 100)')
+    s.add_argument('--ss-sustained',type=int,help='consecutive windows that must meet the criterion before stopping; default 10')
     c=p.add_argument_group('Cheaper prism runs: compact initial tissue and cut prism')
     c.add_argument('--cell-spacing',type=float,help='with compact: distance between neighbouring cell centres in micron (12..40); default 16')
     c.add_argument('--tissue-front-distance',type=float,help='with compact: distance in micron from the source plate (x=510) to the tissue front (>=20)')
@@ -410,7 +473,8 @@ def main():
                     apoptosis_rate=a.apoptosis_rate,drug_half_max=a.drug_half_max,drug_hill=a.drug_hill,decay=a.decay,
                     save_interval=a.save_interval,cell_spacing=a.cell_spacing,tissue_front_distance=a.tissue_front_distance,
                     tissue_front_from_law=a.tissue_front_from_law,c_star=a.c_star,front_margin=a.front_margin,
-                    prism_length=a.prism_length,tissue_depth=a.tissue_depth,no_svg=a.no_svg)
+                    prism_length=a.prism_length,tissue_depth=a.tissue_depth,no_svg=a.no_svg,
+                    stop_at_ss=a.stop_at_ss,ss_window=a.ss_window,ss_sustained=a.ss_sustained)
         print(run,flush=True)
         if not a.prepare_only:execute(run,a.jobs,a.timeout,a.memory_gb)
     except (ValueError,AssertionError,RuntimeError,OSError,subprocess.CalledProcessError) as error:p.exit(1,str(error)+'\n')
