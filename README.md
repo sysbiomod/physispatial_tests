@@ -213,7 +213,7 @@ La configuración del criterio se guarda en el manifest al preparar, así que un
 python3 -B physispatial_tools/steady_state.py physispatial_runs/<ejecución> [más carpetas] --csv resumen_ss.csv
 ```
 
-Con `--series-dir DIR` escribe también la serie por estado (`serie_<ejecución>.csv`). Los parámetros del criterio se pueden cambiar (`--window`, `--sustained`, `--ddof`, etc.); `--d-min-threshold-pct` separa el umbral de d_min del de las células vivas (por defecto, el mismo 5 % acordado). Ambos modos avisan cuando el frente estacionario queda a menos de 20 µm del frente inicial: puede que el tejido empezara demasiado lejos de la fuente y no haya tenido que moverse.
+Con `--series-dir DIR` escribe también la serie por estado (`serie_<ejecución>.csv`, con el perfil normalizado y el conteo por columna). Con `--counts-csv FICHERO` escribe el resumen para el ABC: células vivas por columna de x (los mismos intervalos de 40 µm, sin normalizar), media y desviación típica en la última ventana; `run.py --stop-at-ss` lo deja en `steady_state_counts.csv`. El perfil normalizado se usa sólo para decidir el estacionario: depende del intervalo del fondo, apretado contra la tapa, y no sirve para comparar configuraciones. Los parámetros del criterio se pueden cambiar (`--window`, `--sustained`, `--ddof`, etc.); `--d-min-threshold-pct` separa el umbral de d_min del de las células vivas (por defecto, el mismo 5 % acordado). Ambos modos avisan cuando el frente estacionario queda a menos de 20 µm del frente inicial: puede que el tejido empezara demasiado lejos de la fuente y no haya tenido que moverse.
 
 Ejemplo (configuración rápida para C = 1,2e-6: tejido compactado con el frente a 490 µm, 200 µm de tejido por detrás y el resto de la configuración de referencia):
 
@@ -241,7 +241,7 @@ Misma receta que en el portátil, cargando antes el módulo de GCC (≥ 11) y co
 python3 -B physispatial_tools/validate_integration.py   # 17 comprobaciones estáticas y de interfaz
 python3 -B physispatial_tools/test_sweeps.py            # 4 comprobaciones de barridos
 python3 -B physispatial_tools/test_tfm_options.py       # 37 comprobaciones de las opciones del TFM
-python3 -B physispatial_tools/test_steady_state.py      # 19 comprobaciones del criterio de estacionario (necesita NumPy y SciPy)
+python3 -B physispatial_tools/test_steady_state.py      # 20 comprobaciones del criterio de estacionario (necesita NumPy y SciPy)
 ```
 
 GitHub Actions ([.github/workflows/physispatial.yml](.github/workflows/physispatial.yml)) compila las tres geometrías, pasa estas comprobaciones y hace el smoke run del prisma en cada push a `main` y en cada pull request. Cilindro y esfera no caben en la memoria de un runner estándar.
