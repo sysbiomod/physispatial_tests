@@ -3,10 +3,10 @@
 	<domain>
 		<x_min>-600</x_min>
 		<x_max>580</x_max>
-		<y_min>-180</y_min>
-		<y_max>180</y_max>
-		<z_min>-180</z_min>
-		<z_max>180</z_max>
+		<y_min>-160</y_min>
+		<y_max>200</y_max>
+		<z_min>-160</z_min>
+		<z_max>200</z_max>
 		<dx>20</dx>
 		<dy>20</dy>
 		<dz>20</dz>
@@ -603,7 +603,7 @@
 		
 		<random_seed type="int" units="dimensionless" description="">0</random_seed>
 		
-		<blood_source_file type="string" units="">./config/BM2/prisma_wall_drug_2.tsv</blood_source_file>
+		<blood_source_file type="string" units="">./config/BM2/prisma_tube_sources.tsv</blood_source_file>
 		<time_remove_o2 type="double" units="" description="Time to remove O2"> 35000 </time_remove_o2>
 
 

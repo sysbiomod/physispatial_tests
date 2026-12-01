@@ -4,6 +4,10 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 from run import ROOT,prepare,required_inputs,xml_values
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+# Única excepción a la procedencia: el dominio del prisma está centrado en el tubo. En y, z va de -160 a 200 µm en vez de
+# -180 a 180 (60 µm entre las paredes de ECM y el borde por los cuatro lados). Valores (original, actual) de cada límite.
+# Los JSON de procedencia siguen registrando el dominio original; el cilindro y la esfera no tienen excepción.
+PRISM_CENTRED_DOMAIN={'y_min':(-180.0,-160.0),'y_max':(180.0,200.0),'z_min':(-180.0,-160.0),'z_max':(180.0,200.0)}
 def main():
     tests={};profiles=json.loads((ROOT/'physispatial_provenance/integrated_profiles.json').read_text())
     upstream=json.loads((ROOT/'physispatial_provenance/upstream_manifest.json').read_text())['files']
@@ -22,16 +26,21 @@ def main():
             assert sha(path/'PhysiCell_settings.original.xml')==record['original_xml_sha256']
             before=xml_values(ET.parse(path/'PhysiCell_settings.original.xml'));after=xml_values(ET.parse(path/'PhysiCell_settings.xml'))
             diff=[key for key in before if before[key]!=after[key]]
-            # Relocation of resource files only, no numerical/default/flag changes.
-            assert all(key.endswith(('/bnd_filename[0]','/cfg_filename[0]','/blood_source_file[0]','/ecm_density_file[0]','/folder[0]')) for key in diff),diff
+            centred={f'PhysiCell_settings/domain[0]/{k}[0]':v for k,v in PRISM_CENTRED_DOMAIN.items()} if geometry=='prism' else {}
+            assert all(key in diff and float(before[key]['text'])==old and float(after[key]['text'])==new for key,(old,new) in centred.items()),'prism domain not centred as documented'
+            # Relocation of resource files only, no numerical/default/flag changes (apart from the centred prism domain).
+            assert all(key in centred or key.endswith(('/bnd_filename[0]','/cfg_filename[0]','/blood_source_file[0]','/ecm_density_file[0]','/folder[0]')) for key in diff),diff
             for name,digest in record['boolean_files'].items():assert sha(path/name)==digest,name
             with tempfile.TemporaryDirectory(prefix='physi_profile_check_') as temp:
                 run=prepare(geometry,pop,1250,3e-7,123,1,temp,'case',.02)
                 m=json.loads((run/'run_manifest.json').read_text());assert m['diffusion']==1250 and m['concentration']==3e-7 and m['seed']==123
                 tree=ET.parse(run/'config/run.xml')
                 for name in required_inputs(tree):assert (run/name).is_file(),name
-                old=next(r for r in original if r['geometry']==geometry and r['population']==pop)
-                for key,value in old['domain'].items():
+                old=next(r for r in original if r['geometry']==geometry and r['population']==pop);expected=dict(old['domain'])
+                if geometry=='prism':
+                    assert all(float(expected[k])==o for k,(o,_) in PRISM_CENTRED_DOMAIN.items())
+                    expected.update({k:n for k,(_,n) in PRISM_CENTRED_DOMAIN.items()})
+                for key,value in expected.items():
                     actual=tree.findtext('domain/'+key)
                     assert str(actual).strip()==str(value) or key!='use_2D' and float(actual)==float(value),(key,actual,value)
                 check(geometry+'_'+pop+'_preserved_physics_models_and_parameter_interface',True)
