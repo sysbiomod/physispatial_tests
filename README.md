@@ -119,6 +119,7 @@ python3 -B physispatial_tools/run.py \
 | `--no-svg` | `save/SVG/enable` a `false`, sólo para que el XML sea coherente. **No cambia el coste:** el `main.cpp` del prisma nunca guarda SVG durante la simulación (el bloque de SVG no se ejecuta nunca) y siempre escribe `initial.svg`, `legend.svg` y `final.svg` |
 | `--initial-tissue compact` | sólo prisma: tejido compactado desde la tapa hasta el frente (ver más abajo) |
 | `--prism-length`, `--tissue-depth` | sólo prisma: recorta el prisma por detrás del tejido (ver más abajo). Cambian `domain/x_min`, `user_parameters/ecm_density_file` y, con las fuentes originales, `user_parameters/blood_source_file` |
+| `--yz-margin` | sólo prisma: deja ese número de µm libres entre las paredes del tubo y el borde del dominio por los cuatro lados de y, z (múltiplo de 20). Con 60, el dominio va de -160 a 200 µm y queda centrado en el tubo (ver más abajo). Cambia `domain/y_min`, `y_max`, `z_min`, `z_max`, `user_parameters/ecm_density_file` y, con las fuentes originales, `user_parameters/blood_source_file` |
 | `--memory-gb`, `--timeout` | límites del proceso; no cambian la biología |
 
 `--prepare-only` sólo crea la carpeta; quítalo para ejecutar. D, C, el tiempo del fármaco y las células iniciales se leen al arrancar: **cambiarlos no requiere recompilar**. Cambiar de población sí. Los ficheros originales de `config/BM*` no se modifican nunca; el `run_manifest.json` guarda `drug_activation_time`, `initial_tissue`, `initial_cells` y el hash del CSV usado.
@@ -172,6 +173,14 @@ Quita el tramo del prisma que queda detrás del tejido y, con él, parte del dom
   - Todos llevan cabecera (o la primera línea descartable) y no acaban en salto de línea, como necesita el lector de `custom.cpp`.
 - El tejido inicial tiene que quedar delante de la cara de la tapa nueva; si no, `run.py` da error y no crea la carpeta. `full-section` empieza siempre en x = -490, así que sólo es compatible con P = 1.000; el tejido `original` necesita P ≥ 980.
 - El manifest guarda `prism_length`, `tissue_depth`, `domain_x_min`, `voxel_shift`, `end_cap_x`, `ecm_file`, `ecm_voxels` y el hash de cada fichero generado.
+
+### Dominio centrado en el tubo (`--yz-margin`)
+
+El dominio original va de -180 a 180 µm en y, z, pero el tubo (paredes de ECM en y, z = -90 y 130 µm) está desplazado 20 µm hacia +y, +z: quedan 40 µm hasta el borde por un lado y 80 µm por el otro. El ECM no frena el fármaco y los bordes del dominio son cerrados para él, así que el fármaco se acumula más en el hueco estrecho y el frente queda inclinado: de 6 a 12 µm de un lado a otro del tubo según C.
+
+`--yz-margin 60` mueve el dominio a [-160, 200] µm en y, z, con el mismo tamaño, y deja 60 µm a cada lado. Como en el recorte, los centros de vóxel no se mueven en µm: los índices j, k de los ficheros de ECM y de fuentes bajan en 1 y `run.py` los regenera dentro de la ejecución. Se puede combinar con `--prism-length` o `--tissue-depth`. Comprobado sin células: la diferencia de fármaco entre las mitades +y,+z y −y,−z del tubo, en el plano del frente, pasa de 2,6 a 5,0 µm equivalentes a 0,00 µm.
+
+No se usa por defecto: las ejecuciones de referencia de Rafa y la ley del frente ajustada se hicieron con el dominio original.
 
 **Oxígeno al recortar.** El oxígeno tiene condiciones de Dirichlet (38 mmHg) en todas las caras del dominio, así que al subir `x_min` esa cara queda más cerca del tejido. Las células no consumen oxígeno (no tienen `uptake_rate`; sólo hay intercambio pasivo) y las caras y,z ya están a menos de 110 µm de cualquier célula. Se comprobó con dos ejecuciones de 20 min con el mismo tejido (frente a 490 µm, 200 µm de tejido), una con el prisma recortado a 700 µm y otra con el prisma entero: en el interior del tubo el oxígeno sube como mucho 0,21 mmHg (sin recorte va de 37,5 a 37,8 mmHg) y el fármaco cambia menos de 4e-5 veces C. El oxígeno sólo actúa sobre las células a través de la proliferación (proporcional a pO2 - 5 entre 5 y 160 mmHg, así que 0,21 mmHg son un 0,6 % como mucho) y de la hipoxia y la necrosis (umbrales de 15 y 5 mmHg, muy por debajo de 37 mmHg). Si el recorte mueve el frente, será por tener menos tejido detrás, no por el oxígeno; eso se comprueba en la tarea 4.
 
@@ -231,7 +240,7 @@ Misma receta que en el portátil, cargando antes el módulo de GCC (≥ 11) y co
 ```bash
 python3 -B physispatial_tools/validate_integration.py   # 17 comprobaciones estáticas y de interfaz
 python3 -B physispatial_tools/test_sweeps.py            # 4 comprobaciones de barridos
-python3 -B physispatial_tools/test_tfm_options.py       # 35 comprobaciones de las opciones del TFM
+python3 -B physispatial_tools/test_tfm_options.py       # 37 comprobaciones de las opciones del TFM
 python3 -B physispatial_tools/test_steady_state.py      # 19 comprobaciones del criterio de estacionario (necesita NumPy y SciPy)
 ```
 

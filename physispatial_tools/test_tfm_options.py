@@ -176,7 +176,25 @@ def new_options(temp,check,ecm):
     m,_=load(run);cells=rows(run/m['initial_cells_csv'])
     check('tissue_depth_sets_prism_length',m['prism_length']==620 and m['end_cap_x']==-130 and m['tissue_depth']==150
           and max(c[0] for c in cells)-min(c[0] for c in cells)>=150-16-2)
+    # Dominio centrado en el tubo (--yz-margin 60): 60 µm entre las paredes de ECM y el borde por los cuatro lados de y,z.
+    run=prepare('prism','BM0',1250,1.2e-6,42,1,temp,'yz60',None,100,0,'full-section',None,0.75,'tube',yz_margin=60)
+    m,tree=load(run);d=[float(tree.findtext('domain/'+k)) for k in ('x_min','x_max','y_min','y_max','z_min','z_max')]
+    ecm_path=run/tree.findtext('user_parameters/ecm_density_file');idx=read_voxel_tsv(ecm_path)
+    phys={(d[0]+10+20*i,d[2]+10+20*j,d[4]+10+20*k) for i,j,k in idx};src=read_voxel_tsv(run/tree.findtext('user_parameters/blood_source_file'))
+    walls=[p[1] for p in phys]
+    check('yz_margin_60_centres_domain_on_tube',d==[-600,580,-160,200,-160,200] and m['voxel_shift_yz']==[1,1] and m['yz_margin']==60
+          and min(walls)-10-d[2]==60 and d[3]-(max(walls)+10)==60 and phys==original_ecm and text_ok(ecm_path) and m['initial_cells']==3800
+          and {(d[0]+10+20*i,d[2]+10+20*j,d[4]+10+20*k) for i,j,k in src}=={(510,y,z) for y in range(-70,111,20) for z in range(-70,111,20)})
+    run=prepare('prism','BM0',None,None,None,1,temp,'yz60_cut',None,100,0,'compact',None,None,'original',tissue_front_distance=490,tissue_depth=200,yz_margin=60)
+    m,tree=load(run);d=[float(tree.findtext('domain/'+k)) for k in ('x_min','x_max','y_min','y_max','z_min','z_max')]
+    phys={(d[0]+10+20*i,d[2]+10+20*j,d[4]+10+20*k) for i,j,k in read_voxel_tsv(run/tree.findtext('user_parameters/ecm_density_file'))}
+    orig_lines=[l.split('\t') for l in (PRISM/'BM0/prisma_wall_drug_2.tsv').read_text().split('\n') if l.strip()]
+    new_lines=[l.split('\t') for l in (run/tree.findtext('user_parameters/blood_source_file')).read_text().split('\n')]
+    check('yz_margin_with_cut_prism_and_original_sources',d==[-240,580,-160,200,-160,200] and m['prism_length']==700
+          and phys=={c for c in original_ecm if c[0]>-210}|{(-210,y,z) for (x,y,z) in original_ecm if x==-510} and m['source_voxels']==99
+          and [(-590+20*int(a[0]),-170+20*int(a[1]),-170+20*int(a[2])) for a in orig_lines]==[(d[0]+10+20*int(a[0]),d[2]+10+20*int(a[1]),d[4]+10+20*int(a[2])) for a in new_lines])
     own=Path(temp)/'behind_cap.csv';own.write_text('-300,0,0,0\n0,0,0,0\n')
+    low=Path(temp)/'low_y.csv';low.write_text('-300,-170,0,0\n')
     invalid=[dict(decay=0.1,decay_rate=0.2),dict(apoptosis_rate=0),dict(apoptosis_rate=float('nan')),dict(drug_half_max=-1),dict(drug_hill=0),dict(decay=0),dict(save_interval=0),
              dict(initial_tissue='compact'),dict(initial_tissue='compact',tissue_front_distance=400,tissue_front_from_law=True),
              dict(initial_tissue='compact',tissue_front_distance=10),dict(initial_tissue='compact',tissue_front_distance=400,cell_spacing=8),
@@ -187,7 +205,8 @@ def new_options(temp,check,ecm):
              dict(initial_tissue='full-section',prism_length=980),dict(cells_file=own,prism_length=600),
              dict(initial_tissue='compact',tissue_front_distance=400,prism_length=380),dict(initial_tissue='compact',tissue_front_distance=400,prism_length=600,tissue_depth=100),
              dict(initial_tissue='compact',tissue_front_distance=900,tissue_depth=200),dict(tissue_depth=100),dict(geometry='cylinder',prism_length=600),
-             dict(geometry='cylinder',initial_tissue='compact',tissue_front_distance=400)]
+             dict(geometry='cylinder',initial_tissue='compact',tissue_front_distance=400),
+             dict(yz_margin=50),dict(yz_margin=-20),dict(yz_margin=220),dict(geometry='cylinder',yz_margin=60),dict(cells_file=low,yz_margin=60)]
     for i,kw in enumerate(invalid):
         geometry=kw.pop('geometry','prism');c=kw.pop('concentration',None)
         try:prepare(geometry,'BM0',None,c,None,1,temp,f'invalid_new_{i}',**kw)
