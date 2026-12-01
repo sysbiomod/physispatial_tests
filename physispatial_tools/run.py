@@ -136,8 +136,12 @@ def prepare(geometry,population,diffusion=None,concentration=None,seed=None,thre
             max_time=None,drug_time=None,initial_tissue='original',cells_file=None,fill_fraction=None,source_footprint='original',*,
             apoptosis_rate=None,drug_half_max=None,drug_hill=None,decay=None,save_interval=None,
             cell_spacing=None,tissue_front_distance=None,tissue_front_from_law=False,c_star=None,front_margin=None,
-            prism_length=None,tissue_depth=None,no_svg=False,stop_at_ss=False,ss_window=None,ss_sustained=None):
+            prism_length=None,tissue_depth=None,no_svg=False,stop_at_ss=False,ss_window=None,ss_sustained=None,decay_rate=None):
     if geometry not in GEOMETRIES or population not in POPULATIONS:raise ValueError('Invalid geometry/population')
+    # decay_rate: alias de decay, el nombre que usa abc_physiboss/simulate.py de Rafa.
+    if decay_rate is not None:
+        if decay is not None and decay!=decay_rate:raise ValueError('decay and decay_rate are the same parameter; give only one')
+        decay=decay_rate
     # Parar al llegar al estacionario (tarea 2): la configuración del criterio va al manifest y execute() la usa.
     stop_criterion=None
     if (ss_window is not None or ss_sustained is not None) and not stop_at_ss:raise ValueError('--ss-window and --ss-sustained only apply with --stop-at-ss')
@@ -448,7 +452,7 @@ def main():
     m.add_argument('--apoptosis-rate',type=float,help='custom_data/apoptosis_rate in every cell definition (1/min); original 6e-6')
     m.add_argument('--drug-half-max',type=float,help='user_parameters/drug_X_half_max; original 1e-7')
     m.add_argument('--drug-hill',type=float,help='user_parameters/drug_X_Hill_coeff; original 2')
-    m.add_argument('--decay',type=float,help='decay_rate of drug_A (1/min); original 0.1')
+    m.add_argument('--decay','--decay-rate',dest='decay',type=float,help='decay_rate of drug_A (1/min); original 0.1. --decay-rate is an alias')
     m.add_argument('--save-interval',type=float,help='save/full_data/interval (min) between output*.xml/.mat states; original 1000')
     m.add_argument('--no-svg',action='store_true',help='save/SVG/enable=false, for a consistent XML only: the prism main.cpp never writes '
                    'snapshot SVGs during the run and always writes initial.svg, legend.svg and final.svg, so this does not change the cost')

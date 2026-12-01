@@ -4,28 +4,38 @@ Offline:  python3 physispatial_tools/steady_state.py <run_folder> [<run_folder> 
 writes one row per run with the same columns as Rafa's resultados_ss.csv.
 run.py --stop-at-ss uses the same functions, through Monitor, while the simulation runs.
 Needs numpy and scipy (scipy.io.loadmat); it does not use pcdl."""
-# Resumen en español (tarea 2 del traspaso sobre el coste de las simulaciones):
+# Resumen en español (tarea 2 del traspaso sobre el coste de las simulaciones).
+# Definiciones de Rafa Casajus (abc_physiboss/summaries.py y stationary_state/scripts/analizar_ss.py,
+# versión del 1-12-2026), con las que calculó resultados_ss.csv. Implementación propia, sin pandas ni pcdl.
 # - Se leen los estados guardados outputNNNNNNNN.xml (no initial.xml ni final.xml) con su _cells.mat,
 #   usando las etiquetas de columnas del propio XML.
-# - Por estado: células vivas (dead == 0), d_min (distancia media a la fuente de las 20 células vivas
-#   más cercanas) y perfil de supervivencia (células vivas por intervalos de 40 µm de distancia a la
-#   fuente, divididas por las del intervalo más poblado).
-# - Distancia a la fuente = source_x - x, con source_x = 510 (centro de la placa de fuentes del prisma).
+# - Células vivas: dead == 0.
+# - d_min: para cada vóxel fuente (centro 3D a partir del fichero de fuentes y del dominio de run.xml), media
+#   de la distancia euclídea de sus 20 células vivas más cercanas; d_min es la menor de esas medias.
+#   Sin células vivas, d_min es NaN ("censurado"). d_min_plane (distancia en x a x=510 de las 20 células
+#   más avanzadas) se guarda sólo como diagnóstico: da de 1,5 a 4 µm menos.
+# - Perfil de supervivencia: células vivas por intervalos de 40 µm de |x - 510| entre 0 y 1.000 µm, cerrados
+#   por la derecha ((0,40], ..., (960,1000], con el 0 en el primero); las que quedan a más de 1.000 µm no
+#   cuentan. Se divide por el intervalo más poblado.
 # - Criterio, sobre la ventana de los últimos 30 estados guardados (2.900 min con guardado cada 100 min):
 #   células vivas y d_min con CV < 5 % y |cambio por pendiente| < 5 %, donde cambio por pendiente =
 #   100 · b · (t_final - t_inicial) / media y b es la pendiente de la regresión lineal frente al tiempo;
-#   perfil con desviación típica < 0,05 y |b · (t_final - t_inicial)| < 0,05 en cada intervalo.
+#   perfil con desviación típica < 0,05 y |b · (t_final - t_inicial)| < 0,05 en cada intervalo, y además
+#   células vivas en todos los estados de la ventana. Desviaciones típicas con ddof = 1.
 # - first_ss_time: final de la primera ventana que cumple. sustained_ss_time: final de la primera ventana
-#   de la racha que llega hasta el último estado (como en el CSV de Rafa).
-# - Decisiones propias, pendientes de confirmar con el script de Rafa: desviación típica con ddof=0
-#   (la de numpy), distancia desde x=510 y células a más de n_bins·40 µm contadas en el último intervalo.
+#   de la racha que llega hasta el último estado.
+# - Una diferencia a propósito: el fichero de fuentes se lee como lo lee custom.cpp (siempre se salta la
+#   primera línea). Con las fuentes tube, que llevan cabecera, es lo mismo que hace Rafa; así también
+#   funciona con las fuentes originales, que no la llevan.
 import argparse,csv,json,math,re,sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.io import loadmat
+from scipy.spatial import cKDTree
 CRITERION=dict(window=30,sustained=10,relative_threshold_pct=5.0,profile_threshold_abs=0.05,
-               n_nearest=20,bin_width_um=40.0,n_bins=25,source_x=510.0,ddof=0)
+               n_nearest=20,bin_width_um=40.0,n_bins=25,source_x=510.0,ddof=1,d_min_threshold_pct=5.0)
+BAND_UM=10.0 # banda de analizar_reduccion_tiempo.py de Rafa: d_min a menos de 10 µm de su valor final
 STATE_FILE=re.compile(r'output(\d{8})\.xml')
 FRONT_MOVE_WARNING_UM=20.0 # aviso si el frente estacionario queda a menos de esto de donde empezó el tejido
 def output_states(output_dir):
@@ -39,31 +49,66 @@ def read_cells(xml_path):
     labels={l.text.strip():(int(l.get('index')),int(l.get('size'))) for l in sd.find('labels')}
     cells=np.atleast_2d(loadmat(xml_path.parent/sd.findtext('filename').strip())['cells'])
     return float(root.findtext('metadata/current_time')),labels,cells
-def summarize_cells(x,dead,cfg=CRITERION):
-    """Resumen de un estado a partir de las x de las células y de su indicador de muerte."""
-    x=np.asarray(x,float);live=x[np.asarray(dead)==0]
-    d=np.sort(cfg['source_x']-live)
-    d_min=float(d[:cfg['n_nearest']].mean()) if len(d) else math.nan
-    k=np.clip(np.floor(d/cfg['bin_width_um']).astype(int),0,cfg['n_bins']-1)
-    counts=np.bincount(k,minlength=cfg['n_bins'])
+def source_positions(run_dir):
+    """Centros 3D (µm) de los vóxeles fuente de una ejecución: user_parameters/blood_source_file y el dominio de
+    config/run.xml (o, si no está, de output/PhysiCell_settings.xml). Centro = mínimo del dominio + (índice + 0,5)·dx.
+    El fichero se lee como custom.cpp: se salta la primera línea y los índices se truncan a enteros."""
+    run_dir=Path(run_dir)
+    xml=next((p for p in (run_dir/'config/run.xml',run_dir/'output/PhysiCell_settings.xml') if p.is_file()),None)
+    if xml is None:raise ValueError(f'{run_dir}: no config/run.xml or output/PhysiCell_settings.xml to locate the drug sources')
+    root=ET.parse(xml).getroot();path=run_dir/root.findtext('user_parameters/blood_source_file').strip()
+    lines=[l for l in path.read_text().split('\n')[1:] if l.strip()]
+    index=np.array([[int(float(v)) for v in l.split('\t')[:3]] for l in lines],float)
+    origin=np.array([float(root.findtext('domain/'+k)) for k in ('x_min','y_min','z_min')])
+    spacing=np.array([float(root.findtext('domain/'+k)) for k in ('dx','dy','dz')])
+    return origin+(index+0.5)*spacing
+def profile_counts(distance,cfg=CRITERION):
+    """Células por intervalo de distancia, como pandas.cut(..., include_lowest=True): intervalos cerrados por la
+    derecha y el primero también por la izquierda; las distancias fuera de [0, n_bins·ancho] no cuentan."""
+    edges=np.linspace(0,cfg['n_bins']*cfg['bin_width_um'],cfg['n_bins']+1);d=np.asarray(distance,float)
+    i=np.searchsorted(edges,d,side='left');i[d==edges[0]]=1
+    keep=(i>=1)&(i<=cfg['n_bins'])
+    return np.bincount(i[keep]-1,minlength=cfg['n_bins'])
+def summarize_cells(positions,dead,sources,cfg=CRITERION):
+    """Resumen de un estado a partir de las posiciones (n x 3), del indicador de muerte y de los centros de las fuentes."""
+    positions=np.asarray(positions,float).reshape(-1,3);live=positions[np.asarray(dead)==0]
+    if len(live):
+        k=min(cfg['n_nearest'],len(live))
+        distances,_=cKDTree(live).query(np.asarray(sources,float),k=k)
+        d_min=float(np.asarray(distances).reshape(len(sources),k).mean(axis=1).min())
+        d_min_plane=float(np.sort(cfg['source_x']-live[:,0])[:cfg['n_nearest']].mean())
+    else:d_min=d_min_plane=math.nan
+    counts=profile_counts(np.abs(live[:,0]-cfg['source_x']),cfg)
     profile=counts/counts.max() if counts.max()>0 else np.zeros(cfg['n_bins'])
-    return dict(live=int(len(live)),d_min=d_min,profile=profile.tolist(),counts=counts.tolist())
-def summarize_state(xml_path,cfg=CRITERION):
+    return dict(live=int(len(live)),d_min=d_min,d_min_plane=d_min_plane,profile=profile.tolist(),counts=counts.tolist())
+def summarize_state(xml_path,sources,cfg=CRITERION):
     time,labels,cells=read_cells(xml_path)
     if 'position' not in labels or 'dead' not in labels:raise ValueError(f'{xml_path}: no position/dead columns in the cell labels')
-    n=cells.shape[1] if cells.size else 0
-    x=cells[labels['position'][0]] if n else np.zeros(0);dead=cells[labels['dead'][0]] if n else np.zeros(0)
-    return dict(time=time,**summarize_cells(x,dead,cfg))
-def trend(t,y,ddof=0):
+    n=cells.shape[1] if cells.size else 0;i=labels['position'][0]
+    positions=cells[i:i+3].T if n else np.zeros((0,3));dead=cells[labels['dead'][0]] if n else np.zeros(0)
+    return dict(time=time,**summarize_cells(positions,dead,sources,cfg))
+def trend(t,y,ddof=1):
     """Media, desviación típica y cambio por pendiente (b · (t_final - t_inicial)) de una serie."""
     t=np.asarray(t,float);y=np.asarray(y,float)
-    b=float(np.polyfit(t,y,1)[0]) if len(t)>1 and np.ptp(t)>0 else 0.0
+    b=float(np.polyfit(t-t[0],y,1)[0]) if len(t)>1 and np.ptp(t)>0 else 0.0
     return float(y.mean()),float(y.std(ddof=ddof)),b*float(t[-1]-t[0])
+def band_entry(times,d_min,reference,tolerance=BAND_UM):
+    """Como analizar_reduccion_tiempo.py de Rafa: primera vez que d_min entra en la banda reference ± tolerance
+    y momento desde el que ya no sale (el estado siguiente a la última salida). NaN si no entra o si sale al final."""
+    t=np.round(np.asarray(times,float),2);d=np.asarray(d_min,float)
+    inside=np.isfinite(d)&(np.abs(d-reference)<tolerance);ins=np.flatnonzero(inside);out=np.flatnonzero(~inside)
+    first=float(t[ins[0]]) if len(ins) else math.nan
+    if not len(out):sustained=float(t[0])
+    elif out[-1]==len(t)-1:sustained=math.nan
+    else:sustained=float(t[out[-1]+1])
+    return first,sustained
 def evaluate_window(states,cfg=CRITERION):
     """Criterio sobre una ventana de estados (lista de resúmenes por estado)."""
     t=[s['time'] for s in states];rel=cfg['relative_threshold_pct'];absolute=cfg['profile_threshold_abs']
     out=dict(start=t[0],end=t[-1])
     for key in ('live','d_min'):
+        # El umbral de d_min se puede separar del de las células vivas (por defecto, el mismo 5 % acordado).
+        rel=cfg['relative_threshold_pct'] if key=='live' else cfg.get('d_min_threshold_pct',cfg['relative_threshold_pct'])
         y=[s[key] for s in states]
         if not all(math.isfinite(v) for v in y):out[key]=dict(mean=math.nan,cv=math.nan,change=math.nan,ss=False);continue
         mean,sd,change=trend(t,y,cfg['ddof'])
@@ -73,16 +118,17 @@ def evaluate_window(states,cfg=CRITERION):
     for k in range(cfg['n_bins']):
         mean,sd,change=trend(t,[s['profile'][k] for s in states],cfg['ddof'])
         bins.append(dict(mean=mean,sd=sd,change=change,ss=bool(sd<absolute and abs(change)<absolute)))
-    out.update(bins=bins,profile_ss=all(b['ss'] for b in bins),profile_sd=max(b['sd'] for b in bins),
-               profile_change=max(abs(b['change']) for b in bins))
+    # Como Rafa: el perfil sólo cuenta como estacionario si hay células vivas en todos los estados de la ventana.
+    out.update(bins=bins,profile_ss=all(b['ss'] for b in bins) and min(s['live'] for s in states)>0,
+               profile_sd=max(b['sd'] for b in bins),profile_change=max(abs(b['change']) for b in bins))
     out['ss']=out['live']['ss'] and out['d_min']['ss'] and out['profile_ss']
     return out
 class Monitor:
     """Evaluación incremental para run.py --stop-at-ss: procesa cada estado nuevo en cuanto se puede leer
     entero, evalúa la ventana que acaba en él y cuenta cuántas ventanas seguidas cumplen el criterio.
     Una ventana sólo cuenta si empieza con el fármaco ya encendido (drug_time)."""
-    def __init__(self,output_dir,cfg=CRITERION,drug_time=0.0):
-        self.output_dir=Path(output_dir);self.cfg=dict(cfg);self.drug_time=drug_time
+    def __init__(self,output_dir,cfg=CRITERION,drug_time=0.0,sources=None):
+        self.output_dir=Path(output_dir);self.cfg=dict(cfg);self.drug_time=drug_time;self.sources=sources
         self.states=[];self.evaluations=[];self.streak=0;self.first_ss_time=None;self.streak_start=None
     def add(self,summary):
         """Añade un estado; devuelve True cuando el criterio se cumple durante cfg['sustained'] ventanas seguidas."""
@@ -100,9 +146,10 @@ class Monitor:
         """Lee los estados nuevos que ya estén completos. Un XML a medio escribir no se puede leer:
         se deja para la siguiente llamada. Devuelve True si hay que parar."""
         stop=False
+        if self.sources is None:self.sources=source_positions(self.output_dir.parent)
         for path in output_states(self.output_dir)[len(self.states):]:
             assert int(STATE_FILE.fullmatch(path.name).group(1))==len(self.states),path
-            try:summary=summarize_state(path,self.cfg)
+            try:summary=summarize_state(path,self.sources,self.cfg)
             except Exception:break
             stop=self.add(summary) or stop
             if stop:break
@@ -113,7 +160,8 @@ class Monitor:
         out=dict(criterion=self.cfg,drug_time=self.drug_time,n_states=len(self.states),last_state_time=s['time'] if s else None,
                  reached=bool(self.streak>=self.cfg['sustained']),ss_time=self.streak_start if self.streak>=self.cfg['sustained'] else None,
                  first_ss_time=self.first_ss_time,current_streak=self.streak,
-                 final_live_cells=s['live'] if s else None,final_d_min=s['d_min'] if s else None,initial_d_min=self.states[0]['d_min'] if s else None)
+                 final_live_cells=s['live'] if s else None,final_d_min=s['d_min'] if s else None,initial_d_min=self.states[0]['d_min'] if s else None,
+                 final_d_min_plane=s.get('d_min_plane') if s else None)
         if last:out.update(final_window_start=last['start'],final_live_cells_mean=last['live']['mean'],final_live_cells_cv=last['live']['cv'],
                            final_live_cells_change=last['live']['change'],final_d_min_mean=last['d_min']['mean'],final_d_min_cv=last['d_min']['cv'],
                            final_d_min_change=last['d_min']['change'],final_profile_sd=last['profile_sd'],final_profile_change=last['profile_change'],
@@ -168,9 +216,9 @@ def load_run(path,cfg=CRITERION):
     path=Path(path);output=path/'output' if (path/'output').is_dir() else path
     files=output_states(output)
     if not files:raise ValueError(f'{path}: no outputNNNNNNNN.xml states')
-    states=[]
+    sources=source_positions(output.parent);states=[]
     for i,f in enumerate(files):
-        try:states.append(summarize_state(f,cfg))
+        try:states.append(summarize_state(f,sources,cfg))
         except Exception as error:
             if i==len(files)-1:print(f'WARNING: {f} could not be read and is ignored ({error})',file=sys.stderr);break
             raise
@@ -182,12 +230,20 @@ def load_run(path,cfg=CRITERION):
         if root is not None and root.findtext('user_parameters/'+key):return cast(root.findtext('user_parameters/'+key).strip())
         return None
     drug=manifest.get('drug_activation_time',param('time_remove_o2',float))
-    return states,dict(name=path.name,concentration=manifest.get('concentration',param('drug_conc',float)),
+    return states,dict(name=(path if output!=path else path.parent).name,concentration=manifest.get('concentration',param('drug_conc',float)),
                        seed=manifest.get('seed',param('random_seed',int)),drug_time=drug if drug is not None else 0.0)
+def write_series(states,path,cfg=CRITERION):
+    """Serie por estado, con las columnas de los serie_*.csv de Rafa que hacen falta (más d_min_plane)."""
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with path.open('w',newline='') as f:
+        w=csv.writer(f,lineterminator='\n');w.writerow(['time','live_cells','d_min','d_min_censored','d_min_plane']+[f'bin_{k}' for k in range(1,cfg['n_bins']+1)])
+        for s in states:w.writerow([s['time'],s['live'],'' if not math.isfinite(s['d_min']) else s['d_min'],not math.isfinite(s['d_min']),
+                                    '' if not math.isfinite(s['d_min_plane']) else s['d_min_plane']]+s['profile'])
 def main():
     p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('runs',nargs='+',help='run folders (with output/) or output folders')
     p.add_argument('--csv',help='write the table here instead of standard output')
+    p.add_argument('--series-dir',help='also write the per-state series (time, live cells, d_min, profile) as serie_<run>.csv here')
     for key,value in CRITERION.items():p.add_argument('--'+key.replace('_','-'),type=type(value),default=value,help=f'default {value}')
     a=p.parse_args();cfg={k:getattr(a,k) for k in CRITERION}
     rows=[]
@@ -197,6 +253,7 @@ def main():
                                      final_d_min_mean=monitor.evaluations[-1]['d_min']['mean'] if monitor.evaluations else None)):
             print(f'WARNING {info["name"]}: {w}',file=sys.stderr)
         rows.append(rafa_row(info['name'],info['concentration'],info['seed'],states,monitor,sustained,cfg))
+        if a.series_dir:write_series(states,Path(a.series_dir)/f'serie_{info["name"]}.csv',cfg)
     out=open(a.csv,'w',newline='') if a.csv else sys.stdout
     writer=csv.DictWriter(out,fieldnames=RAFA_COLUMNS,lineterminator='\n');writer.writeheader()
     for row in rows:writer.writerow({k:('' if row.get(k) is None else row.get(k)) for k in RAFA_COLUMNS})

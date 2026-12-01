@@ -6,7 +6,7 @@ import csv,json,subprocess,sys,tempfile
 from pathlib import Path
 import numpy as np
 from scipy.io import savemat
-from steady_state import CRITERION,RAFA_COLUMNS,Monitor,analyze,load_run,summarize_cells
+from steady_state import CRITERION,RAFA_COLUMNS,Monitor,analyze,band_entry,evaluate_window,load_run,profile_counts,source_positions,summarize_cells
 from run import ROOT,prepare
 PROFILE=[0.0]*12+[0.3,0.7,0.85,0.9]+[0.95]*8+[1.0]
 def series(live,d_min=None,profile=None,dt=100.0):
@@ -35,6 +35,12 @@ def fake_state(folder,index,time,x,dead):
         '<cellular_information><cell_populations><cell_population type="individual"><custom>'
         '<simplified_data type="matlab" source="PhysiCell" data_version="2"><labels>'+''.join(xml)+
         f'</labels><filename>output{index:08d}_cells.mat</filename></simplified_data></custom></cell_population></cell_populations></cellular_information></MultiCellDS>')
+def fake_config(run):
+    """config/run.xml mínimo y fichero de fuentes con cabecera (como el tube): vóxeles en i=55 (x=510), j,k de 7 a 9."""
+    (run/'config').mkdir(parents=True,exist_ok=True)
+    (run/'config/src.tsv').write_text('\n'.join(['x\ty\tz']+[f'55\t{j}\t{k}' for j in (7,8,9) for k in (7,8,9)]))
+    (run/'config/run.xml').write_text('<PhysiCell_settings><domain><x_min>-600</x_min><y_min>-180</y_min><z_min>-180</z_min><dx>20</dx><dy>20</dy><dz>20</dz></domain>'
+        '<user_parameters><blood_source_file>./config/src.tsv</blood_source_file></user_parameters></PhysiCell_settings>')
 def main():
     tests={};rng=np.random.default_rng(0)
     def check(name,result):assert result,name;tests[name]='PASS'
@@ -58,19 +64,36 @@ def main():
     # Las ventanas que empiezan antes de encender el fármaco no cuentan.
     m,reached,_=feed(flat,drug_time=1000)
     check('windows_before_drug_activation_are_not_eligible',reached==4800 and m.first_ss_time==3900)
-    # d_min y perfil de un estado: 20 células vivas más cercanas a x=510; las muertas no cuentan.
+    # d_min de Rafa: por vóxel fuente, media de la distancia 3D de sus 20 células vivas más cercanas; la menor de esas medias.
     x=np.array([500.0-10*i for i in range(30)]+[505.0]*5);dead=np.array([0]*30+[1]*5)
-    s=summarize_cells(x,dead)
-    check('d_min_is_mean_of_20_nearest_live_cells',s['live']==30 and abs(s['d_min']-np.mean(10+10*np.arange(20)))<1e-9
-          and s['counts'][:8]==[3,4,4,4,4,4,4,3] and max(s['profile'])==1.0)
+    pos=np.c_[x,rng.uniform(-70,110,35),rng.uniform(-70,110,35)];sources=np.array([[510.0,y,z] for y in (-50,10,70) for z in (-50,10,70)])
+    s=summarize_cells(pos,dead,sources);live=pos[dead==0]
+    brute=min(np.sort(np.linalg.norm(live-src,axis=1))[:20].mean() for src in sources)
+    check('d_min_is_min_over_sources_of_mean_3d_distance_of_20_nearest_live',s['live']==30 and abs(s['d_min']-brute)<1e-9
+          and abs(s['d_min_plane']-np.mean(10+10*np.arange(20)))<1e-9 and s['d_min']>=s['d_min_plane'])
+    check('d_min_uses_all_live_cells_when_fewer_than_20_and_nan_without_live',abs(summarize_cells(pos[:5],np.zeros(5),sources)['d_min']
+          -min(np.linalg.norm(pos[:5]-src,axis=1).mean() for src in sources))<1e-9 and np.isnan(summarize_cells(pos[:3],np.ones(3),sources)['d_min']))
+    # Perfil de Rafa: intervalos (0,40], ..., (960,1000] con el 0 en el primero; más allá de 1.000 µm no cuenta.
+    counts=profile_counts([0,40,40.001,80,999.9,1000,1000.001,1500])
+    check('profile_bins_closed_on_the_right_and_beyond_1000_dropped',list(counts[:3])==[2,2,0] and counts[24]==2 and counts.sum()==6)
+    # ddof=1 y perfil vacío: sin células vivas en algún estado de la ventana, el perfil no es estacionario.
+    e=evaluate_window(series([100,110,90]+[100]*27))
+    check('standard_deviation_with_ddof_1',abs(e['live']['cv']-100*np.std([100,110,90]+[100]*27,ddof=1)/100)<1e-9)
+    e=evaluate_window(series([100]*29+[0]))
+    check('profile_not_stationary_if_a_state_has_no_live_cells',not e['profile_ss'] and all(b['ss'] for b in e['bins']))
+    # Banda de ±10 µm de analizar_reduccion_tiempo.py: primera entrada y entrada sostenida.
+    t=np.arange(10)*100.0;d=np.array([450,470,485,492,479,488,489,491,490,490.0])
+    check('band_entry_first_and_sustained',band_entry(t,d,490)==(200.0,500.0) and band_entry(t,d,400)[0]!=band_entry(t,d,400)[0])
     with tempfile.TemporaryDirectory(prefix='steady_state_') as temp:
-        out=Path(temp)/'fake_run'/'output';out.mkdir(parents=True)
+        fake_config(Path(temp)/'fake_run');out=Path(temp)/'fake_run'/'output';out.mkdir(parents=True)
+        src=source_positions(Path(temp)/'fake_run')
+        check('sources_read_like_the_cpp_reader_with_domain',src.shape==(9,3) and set(src[:,0])=={510.0} and set(src[:,1])=={-30.0,-10.0,10.0})
         for i in range(40):fake_state(out,i,100.0*i,x[:30]-rng.uniform(0,1,30),np.zeros(30))
         states,info=load_run(out.parent)
         m,sustained=analyze(states,CRITERION,info['drug_time'])
         check('reader_uses_xml_labels_and_mat',len(states)==40 and states[5]['time']==500 and states[0]['live']==30 and sustained==2900 and m.first_ss_time==2900)
         # Monitor en línea: un XML a medio escribir se deja para la siguiente lectura.
-        live=Path(temp)/'live'/'output';live.mkdir(parents=True);mon=Monitor(live,dict(CRITERION,window=3,sustained=2))
+        fake_config(Path(temp)/'live');live=Path(temp)/'live'/'output';live.mkdir(parents=True);mon=Monitor(live,dict(CRITERION,window=3,sustained=2))
         for i in range(3):fake_state(live,i,100.0*i,x[:30],np.zeros(30))
         text=(live/'output00000002.xml').read_text();(live/'output00000002.xml').write_text(text[:len(text)//2])
         first=mon.poll();n_first=len(mon.states)

@@ -1,7 +1,7 @@
 """Checks for the TFM options of run.py (--max-time, --drug-time, --initial-tissue, --fill-fraction,
 --source-footprint, --cells-file, --apoptosis-rate, --drug-half-max, --drug-hill, --decay,
 --save-interval, --no-svg, compact tissue, --tissue-front-from-law, --prism-length, --tissue-depth). No simulation."""
-import csv,json,math,tempfile
+import csv,json,math,subprocess,sys,tempfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 from run import ROOT,prepare,sha,effective_sources,read_voxel_tsv
@@ -104,6 +104,13 @@ def new_options(temp,check,ecm):
           and float(tree.findtext('microenvironment_setup/variable[@name="drug_A"]/physical_parameter_set/decay_rate'))==0.2)
     check('model_parameters_in_manifest',m['apoptosis_rate']==6e-5 and m['drug_half_max']==3e-7 and m['drug_hill']==1.5
           and m['decay']==0.2 and m['save_interval']==100 and len([k for k in m['changed_XML_elements'] if k.endswith('apoptosis_rate[0]')])==3)
+    # Alias de Rafa: prepare(decay_rate=...) y --decay-rate, con las mismas palabras clave que su simulate.py.
+    run=prepare(save_interval=100,geometry='prism',population='BM0',diffusion=1250,decay_rate=0.2,drug_half_max=2e-7,concentration=1e-6,seed=42,
+                threads=1,output_root=temp,name='rafa_keywords',max_time=100,drug_time=0,initial_tissue='full-section',fill_fraction=0.75,source_footprint='tube')
+    m,tree=load(run);cli=subprocess.run([sys.executable,'-B',str(Path(__file__).with_name('run.py')),'--geometry','prism','--decay-rate','0.3',
+                                         '--output-root',temp,'--name','rafa_cli','--prepare-only','--smoke-minutes','0.02'],capture_output=True,text=True)
+    check('decay_rate_alias_for_rafa_simulate',m['decay']==0.2 and m['drug_half_max']==2e-7 and m['save_interval']==100 and cli.returncode==0
+          and json.loads((Path(temp)/'rafa_cli/run_manifest.json').read_text())['decay']==0.3)
     run=prepare('cylinder','BM0',None,None,None,1,temp,'model_cylinder',.02,apoptosis_rate=1e-5,decay=0.05)
     m,tree=load(run);check('model_parameters_other_geometries',m['apoptosis_rate']==1e-5 and m['decay']==0.05)
     # --no-svg: solo save/SVG/enable (el main.cpp del prisma no escribe SVG intermedios en ningún caso).
@@ -170,7 +177,7 @@ def new_options(temp,check,ecm):
     check('tissue_depth_sets_prism_length',m['prism_length']==620 and m['end_cap_x']==-130 and m['tissue_depth']==150
           and max(c[0] for c in cells)-min(c[0] for c in cells)>=150-16-2)
     own=Path(temp)/'behind_cap.csv';own.write_text('-300,0,0,0\n0,0,0,0\n')
-    invalid=[dict(apoptosis_rate=0),dict(apoptosis_rate=float('nan')),dict(drug_half_max=-1),dict(drug_hill=0),dict(decay=0),dict(save_interval=0),
+    invalid=[dict(decay=0.1,decay_rate=0.2),dict(apoptosis_rate=0),dict(apoptosis_rate=float('nan')),dict(drug_half_max=-1),dict(drug_hill=0),dict(decay=0),dict(save_interval=0),
              dict(initial_tissue='compact'),dict(initial_tissue='compact',tissue_front_distance=400,tissue_front_from_law=True),
              dict(initial_tissue='compact',tissue_front_distance=10),dict(initial_tissue='compact',tissue_front_distance=400,cell_spacing=8),
              dict(initial_tissue='compact',tissue_front_distance=1200),dict(cell_spacing=16),dict(tissue_front_distance=400),dict(tissue_front_from_law=True),

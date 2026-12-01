@@ -114,7 +114,7 @@ python3 -B physispatial_tools/run.py \
 | `--apoptosis-rate` | `custom_data/apoptosis_rate` en las **tres** definiciones de célula (1/min; original 6e-6). El C++ lo lee una sola vez, de la primera célula que pasa, con una variable `static`, así que se cambian siempre las tres a la vez |
 | `--drug-half-max` | `user_parameters/drug_X_half_max` (original 1e-7) |
 | `--drug-hill` | `user_parameters/drug_X_Hill_coeff` (original 2) |
-| `--decay` | `decay_rate` de `drug_A` (1/min; original 0,1). La longitud del frente es L = √(D/k) |
+| `--decay` (o `--decay-rate`) | `decay_rate` de `drug_A` (1/min; original 0,1). La longitud del frente es L = √(D/k). `--decay-rate` y `prepare(decay_rate=...)` son alias con el nombre que usa `abc_physiboss/simulate.py` de Rafa |
 | `--save-interval` | `save/full_data/interval`: minutos entre estados guardados (`outputNNNNNNNN.xml` y sus `.mat`; original 1.000) |
 | `--no-svg` | `save/SVG/enable` a `false`, sólo para que el XML sea coherente. **No cambia el coste:** el `main.cpp` del prisma nunca guarda SVG durante la simulación (el bloque de SVG no se ejecuta nunca) y siempre escribe `initial.svg`, `legend.svg` y `final.svg` |
 | `--initial-tissue compact` | sólo prisma: tejido compactado desde la tapa hasta el frente (ver más abajo) |
@@ -177,16 +177,19 @@ Quita el tramo del prisma que queda detrás del tejido y, con él, parte del dom
 
 ### Parar al llegar al estacionario (`--stop-at-ss`) y análisis fuera de línea
 
-`physispatial_tools/steady_state.py` lee los estados guardados (`outputNNNNNNNN.xml` y su `_cells.mat`, con las etiquetas de columnas del XML, sin pcdl; necesita NumPy y SciPy) y calcula por estado:
+`physispatial_tools/steady_state.py` lee los estados guardados (`outputNNNNNNNN.xml` y su `_cells.mat`, con las etiquetas de columnas del XML, sin pcdl; necesita NumPy y SciPy) y calcula por estado los resúmenes con **las definiciones de Rafa** (sus `abc_physiboss/summaries.py` y `stationary_state/scripts/analizar_ss.py`, con los que calculó `resultados_ss.csv`; la implementación es propia):
 
 - células vivas (`dead` = 0);
-- d_min: distancia media a la fuente de las 20 células vivas más cercanas, con distancia = 510 - x (centro de la placa de fuentes);
-- perfil de supervivencia: células vivas por intervalos de 40 µm de distancia a la fuente (25 intervalos; las que quedan a más de 1.000 µm cuentan en el último), dividido por el intervalo más poblado.
+- d_min: para cada vóxel fuente (centro 3D, sacado del fichero de fuentes y del dominio de `run.xml`), media de la distancia de sus 20 células vivas más cercanas; d_min es la menor de esas medias. Sin células vivas, d_min no se calcula. Da de 1,5 a 4 µm más que la distancia en x de las 20 células más avanzadas, que se guarda aparte como `d_min_plane`;
+- perfil de supervivencia: células vivas por intervalos de 40 µm de |x - 510| entre 0 y 1.000 µm, cerrados por la derecha; las que quedan a más de 1.000 µm no cuentan. Se divide por el intervalo más poblado.
+
+El fichero de fuentes se lee como lo lee `custom.cpp` (se salta la primera línea), de modo que también funciona con las fuentes originales, que no llevan cabecera, y con el prisma recortado.
 
 Criterio (el acordado), sobre la ventana de los últimos 30 estados guardados (2.900 min con `--save-interval 100`):
 
 - células vivas y d_min: CV < 5 % y |cambio por pendiente| < 5 %, con cambio por pendiente = 100 · b · (t_final - t_inicial) / media, donde b es la pendiente de la regresión lineal frente al tiempo;
-- perfil: en cada intervalo, desviación típica < 0,05 y |b · (t_final - t_inicial)| < 0,05;
+- perfil: en cada intervalo, desviación típica < 0,05 y |b · (t_final - t_inicial)| < 0,05, y células vivas en todos los estados de la ventana;
+- desviaciones típicas con ddof = 1, como Rafa;
 - sólo cuentan las ventanas que empiezan con el fármaco ya encendido (`--drug-time`).
 
 Con `--stop-at-ss`, `run.py` evalúa el criterio cada vez que aparece un estado nuevo (mira cada 5 s). Cuando se cumple en `--ss-sustained` ventanas seguidas (por defecto 10, para no parar en mesetas falsas como las de C = 1,6e-5 y 2e-5 a 5.000 min), termina la simulación justo después de un estado completo. El manifest queda en `STOPPED_AT_STEADY_STATE` y se escriben `steady_state.json` y `steady_state.csv`. Si llega a `max_time` sin cumplirlo, queda en `FINISHED` con `steady_state.reached` = false. Tiempos que se guardan:
@@ -201,9 +204,7 @@ La configuración del criterio se guarda en el manifest al preparar, así que un
 python3 -B physispatial_tools/steady_state.py physispatial_runs/<ejecución> [más carpetas] --csv resumen_ss.csv
 ```
 
-Los parámetros del criterio se pueden cambiar (`--window`, `--sustained`, `--source-x`, `--ddof`, etc.). Ambos modos avisan cuando el frente estacionario queda a menos de 20 µm del frente inicial: puede que el tejido empezara demasiado lejos de la fuente y no haya tenido que moverse.
-
-Pendiente de confirmar con el script de Rafa: la desviación típica (aquí con ddof = 0), el origen de la distancia (aquí x = 510) y qué hace con las células a más de 1.000 µm.
+Con `--series-dir DIR` escribe también la serie por estado (`serie_<ejecución>.csv`). Los parámetros del criterio se pueden cambiar (`--window`, `--sustained`, `--ddof`, etc.); `--d-min-threshold-pct` separa el umbral de d_min del de las células vivas (por defecto, el mismo 5 % acordado). Ambos modos avisan cuando el frente estacionario queda a menos de 20 µm del frente inicial: puede que el tejido empezara demasiado lejos de la fuente y no haya tenido que moverse.
 
 Ejemplo (configuración rápida para C = 1,2e-6: tejido compactado con el frente a 490 µm, 200 µm de tejido por detrás y el resto de la configuración de referencia):
 
@@ -230,8 +231,8 @@ Misma receta que en el portátil, cargando antes el módulo de GCC (≥ 11) y co
 ```bash
 python3 -B physispatial_tools/validate_integration.py   # 17 comprobaciones estáticas y de interfaz
 python3 -B physispatial_tools/test_sweeps.py            # 4 comprobaciones de barridos
-python3 -B physispatial_tools/test_tfm_options.py       # 34 comprobaciones de las opciones del TFM
-python3 -B physispatial_tools/test_steady_state.py      # 12 comprobaciones del criterio de estacionario (necesita NumPy y SciPy)
+python3 -B physispatial_tools/test_tfm_options.py       # 35 comprobaciones de las opciones del TFM
+python3 -B physispatial_tools/test_steady_state.py      # 19 comprobaciones del criterio de estacionario (necesita NumPy y SciPy)
 ```
 
 GitHub Actions ([.github/workflows/physispatial.yml](.github/workflows/physispatial.yml)) compila las tres geometrías, pasa estas comprobaciones y hace el smoke run del prisma en cada push a `main` y en cada pull request. Cilindro y esfera no caben en la memoria de un runner estándar.
