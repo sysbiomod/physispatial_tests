@@ -4,8 +4,13 @@ TFM options (branch tfm_rafa): --max-time (any horizon), --drug-time (minute at 
 the drug sources switch on, XML user_parameters/time_remove_o2), --initial-tissue and
 --fill-fraction (prism: full cross-section block from the end cap), --source-footprint
 (prism: source plate aligned with the tube interior) and --cells-file (own x,y,z,type CSV).
+Model parameters for the ABC: --apoptosis-rate (all cell definitions), --drug-half-max,
+--drug-hill, --decay; output: --save-interval and --no-svg (XML only, see its help). Cheaper prism runs: --initial-tissue compact
+(--cell-spacing, --tissue-front-distance or --tissue-front-from-law with --c-star and
+--front-margin) and a prism cut behind the tissue (--prism-length or --tissue-depth), which
+moves the ECM end cap and domain/x_min and regenerates the voxel-index TSV files.
 Without these options the behaviour is identical to the original run.py."""
-import argparse,csv,datetime,fcntl,hashlib,json,math,os,re,shutil,subprocess,sys,time
+import argparse,csv,datetime,fcntl,hashlib,json,math,os,random,re,shutil,subprocess,sys,time
 from pathlib import Path
 import xml.etree.ElementTree as ET
 ROOT=Path(__file__).resolve().parents[1]
@@ -17,7 +22,19 @@ GEOMETRIES=['prism','cylinder','sphere'];POPULATIONS=['BM0','BM1','BM2']
 # j,k 4..13 (y,z -90..90), shifted 20 micron down from the tube interior. Its reader skips the
 # first line (no header in the TSV), so 99 of the 100 listed voxels are used.
 PRISM_INTERIOR=dict(x=range(-490,491,20),yz=range(-70,111,20));PRISM_SOURCE_X=510
-INITIAL_TISSUES=['original','full-section']
+INITIAL_TISSUES=['original','full-section','compact']
+# Tejido compactado (preset compact) y prisma recortado (--prism-length / --tissue-depth).
+# Recordatorio: los TSV de ECM y de fuentes usan índices de vóxel, no µm. Si cambia domain/x_min
+# hay que regenerarlos. Al desplazar x_min un número entero de vóxeles, los centros de vóxel no se
+# mueven en µm: solo cambia el índice i (i_nuevo = i_original - desplazamiento); j y k no cambian.
+PRISM_DOMAIN=dict(x_min=-600.0,dx=20.0) # dominio original del prisma, del que parten los cálculos
+PRISM_ORIGINAL_LENGTH=1000 # interior original: de la cara de la tapa (x=-500) a la de la placa de fuentes (x=500)
+CELL_ECM_CLEARANCE=20 # µm: ningún centro a menos de 20 µm del centro de un vóxel de ECM, como en full-section
+MIN_FRONT_DISTANCE=20 # µm: el frente no pasa de x=490, la última rodaja interior de la rejilla original
+COMPACT_JITTER=1.0 # µm: perturbación uniforme de cada coordenada en compact, con la semilla de la ejecución
+COMPACT_SPACING=(12.0,40.0) # µm: paso de rejilla admitido en compact (diámetro de una célula: unos 16,8 µm)
+VOXELS_BEHIND_CAP=1 # al recortar, el dominio empieza un vóxel por detrás de la tapa nueva
+DEFAULT_C_STAR=1.546e-8;DEFAULT_FRONT_MARGIN=50.0 # ley del frente de Rafa (configuración de referencia)
 CELLS_FROM_CSV=['prism','cylinder'] # the sphere generates its positions from tumor_radius
 SOURCE_FOOTPRINTS=['original','tube']
 def prism_tissue_rows(fill_fraction):
@@ -32,8 +49,56 @@ def prism_tube_sources(domain,dx=20):
     return [(index(PRISM_SOURCE_X,domain[0]),index(y,domain[2]),index(z,domain[4])) for y in PRISM_INTERIOR['yz'] for z in PRISM_INTERIOR['yz']]
 def effective_sources(path):
     """Distinct voxels the original C++ reader actually uses: it always skips the first line."""
+    return len(set(read_voxel_tsv(path)))
+def read_voxel_tsv(path):
+    """Índices de vóxel tal como los lee custom.cpp (read_cells_positions): siempre se salta la primera línea."""
     lines=[l for l in Path(path).read_text().split('\n')[1:] if l.strip()]
-    return len({tuple(int(float(v)) for v in l.split('\t')[:3]) for l in lines})
+    return [tuple(int(float(v)) for v in l.split('\t')[:3]) for l in lines]
+def write_voxel_tsv(path,lines):
+    """Escribe líneas x<TAB>y<TAB>z sin salto de línea final: con él, el bucle do/while(!eof) de
+    custom.cpp leería una línea vacía más. Quien llama decide la primera línea (el lector la salta)."""
+    with Path(path).open('x',newline='') as f:f.write('\n'.join(lines))
+def prism_cap_x(prism_length):
+    """Centro (x) del vóxel de la tapa para una longitud interior dada: 1000 da x=-510, la tapa original."""
+    return PRISM_SOURCE_X-20-prism_length
+def prism_cut(domain,prism_length):
+    """Tapa nueva y dominio recortado. Devuelve (x de la tapa, índice original de la tapa,
+    desplazamiento en vóxeles, dominio nuevo). El dominio empieza VOXELS_BEHIND_CAP vóxeles detrás."""
+    dx=PRISM_DOMAIN['dx'];cap_x=prism_cap_x(prism_length);cap_i=int(round((cap_x-domain[0])/dx-0.5))
+    shift=cap_i-VOXELS_BEHIND_CAP;new=list(domain);new[0]=domain[0]+dx*shift
+    return cap_x,cap_i,shift,new
+def cut_prism_ecm(ecm,cap_i,shift):
+    """ECM del prisma recortado, en índices del dominio nuevo: la tapa original (el plano de menor i,
+    12x12 vóxeles) se mueve a cap_i y solo se conservan las paredes por delante de ella."""
+    first=min(v[0] for v in ecm);assert cap_i>=first
+    cap={(j,k) for i,j,k in ecm if i==first}
+    voxels={v for v in ecm if v[0]>cap_i}|{(cap_i,j,k) for j,k in cap}
+    return sorted((i-shift,j,k) for i,j,k in voxels)
+def shift_voxel_lines(text,shift):
+    """Copia línea a línea de un TSV de vóxeles con i desplazado (también la primera línea, que el lector salta)."""
+    out=[]
+    for line in text.split('\n'):
+        if not line.strip():continue
+        v=line.split('\t');out.append('\t'.join([str(int(float(v[0]))-shift)]+v[1:]))
+    return out
+def front_from_law(D,k,C,c_star,margin):
+    """Distancia del frente a la fuente según la ley d = sqrt(D/k)·ln(C/C*), menos un margen en µm."""
+    if not C>c_star:raise ValueError(f'--tissue-front-from-law needs C > C* (C={C:g}, C*={c_star:g}): the law gives no front')
+    L=math.sqrt(D/k);law=L*math.log(C/c_star);return law-margin,law,L
+def compact_tissue_rows(front_distance,spacing,seed,cap_x=-510.0,jitter=COMPACT_JITTER):
+    """Rejilla cúbica de paso spacing (µm) desde la tapa hasta el frente (x = 510 - front_distance).
+    En y,z va centrada en la sección del tubo reducida en jitter por cada lado, de modo que tras la
+    perturbación ningún centro queda a menos de CELL_ECM_CLEARANCE µm del centro de un vóxel de ECM.
+    En x la última rodaja está en el frente y las demás van hacia atrás cada spacing µm hasta la tapa.
+    Cada coordenada se perturba de forma uniforme en [-jitter, jitter] con la semilla de la ejecución."""
+    lo,hi=PRISM_INTERIOR['yz'][0]+jitter,PRISM_INTERIOR['yz'][-1]-jitter
+    n=int(math.floor((hi-lo)/spacing+1e-9))+1;start=lo+((hi-lo)-(n-1)*spacing)/2;yz=[start+spacing*j for j in range(n)]
+    front=PRISM_SOURCE_X-front_distance;back=cap_x+CELL_ECM_CLEARANCE+jitter
+    slices=int(math.floor((front-back)/spacing+1e-9))+1 if front>=back-1e-9 else 0
+    if slices<1:raise ValueError(f'No room for compact tissue: front at x={front:g} is less than {CELL_ECM_CLEARANCE+jitter:g} micron in front of the end cap (x={cap_x:g})')
+    xs=[front-spacing*s for s in reversed(range(slices))];rng=random.Random(seed)
+    def r(v):return round(v+rng.uniform(-jitter,jitter),4)
+    return [(r(x),r(y),r(z),0) for x in xs for y in yz for z in yz]
 def read_cells_csv(path,domain):
     """Validate an x,y,z,type CSV (no header, as the original PhysiCell loader expects)."""
     rows=[]
@@ -67,8 +132,38 @@ def required_inputs(tree):
         if node is not None and node.get('enabled','false').lower()=='true':names.append(str(Path(node.findtext('folder'))/node.findtext('filename')))
     return sorted(set(names))
 def prepare(geometry,population,diffusion=None,concentration=None,seed=None,threads=1,output_root=None,name=None,smoke_minutes=None,
-            max_time=None,drug_time=None,initial_tissue='original',cells_file=None,fill_fraction=None,source_footprint='original'):
+            max_time=None,drug_time=None,initial_tissue='original',cells_file=None,fill_fraction=None,source_footprint='original',*,
+            apoptosis_rate=None,drug_half_max=None,drug_hill=None,decay=None,save_interval=None,
+            cell_spacing=None,tissue_front_distance=None,tissue_front_from_law=False,c_star=None,front_margin=None,
+            prism_length=None,tissue_depth=None,no_svg=False):
     if geometry not in GEOMETRIES or population not in POPULATIONS:raise ValueError('Invalid geometry/population')
+    # Parámetros del modelo y del guardado (todas las geometrías): finitos y > 0.
+    for flag,value in [('--apoptosis-rate',apoptosis_rate),('--drug-half-max',drug_half_max),('--drug-hill',drug_hill),
+                       ('--decay',decay),('--save-interval',save_interval)]:
+        if value is not None and (not math.isfinite(value) or value<=0):raise ValueError(flag+' must be finite and >0')
+    # Tejido compactado: solo con --initial-tissue compact; frente fijo o calculado con la ley, no ambos.
+    compact=initial_tissue=='compact'
+    for flag,value in [('--cell-spacing',cell_spacing),('--tissue-front-distance',tissue_front_distance),('--tissue-depth',tissue_depth)]:
+        if value is not None and not compact:raise ValueError(flag+' only applies to --initial-tissue compact')
+    if tissue_front_from_law and not compact:raise ValueError('--tissue-front-from-law only applies to --initial-tissue compact')
+    if (c_star is not None or front_margin is not None) and not tissue_front_from_law:raise ValueError('--c-star and --front-margin only apply with --tissue-front-from-law')
+    if compact:
+        if (tissue_front_distance is None)==(not tissue_front_from_law):raise ValueError('--initial-tissue compact needs exactly one of --tissue-front-distance or --tissue-front-from-law')
+        cell_spacing=16.0 if cell_spacing is None else cell_spacing
+        if not math.isfinite(cell_spacing) or not COMPACT_SPACING[0]<=cell_spacing<=COMPACT_SPACING[1]:raise ValueError('--cell-spacing must be between %g and %g micron'%COMPACT_SPACING)
+        if tissue_front_distance is not None and (not math.isfinite(tissue_front_distance) or tissue_front_distance<MIN_FRONT_DISTANCE):raise ValueError(f'--tissue-front-distance must be finite and >={MIN_FRONT_DISTANCE} micron (front at most at x={PRISM_SOURCE_X-MIN_FRONT_DISTANCE})')
+        if tissue_front_from_law:
+            c_star=DEFAULT_C_STAR if c_star is None else c_star;front_margin=DEFAULT_FRONT_MARGIN if front_margin is None else front_margin
+            if not math.isfinite(c_star) or c_star<=0:raise ValueError('--c-star must be finite and >0')
+            if not math.isfinite(front_margin) or front_margin<0:raise ValueError('--front-margin must be finite and >=0 micron')
+    # Prisma recortado: longitud interior fija o profundidad de tejido detrás del frente, no ambas.
+    if prism_length is not None and tissue_depth is not None:raise ValueError('Use either --prism-length or --tissue-depth, not both')
+    if prism_length is not None:
+        if geometry!='prism':raise ValueError('--prism-length applies only to the prism')
+        if not math.isfinite(prism_length) or abs(prism_length/20-round(prism_length/20))>1e-9 or not 40<=prism_length<=PRISM_ORIGINAL_LENGTH:
+            raise ValueError(f'--prism-length must be a multiple of 20 micron between 40 and {PRISM_ORIGINAL_LENGTH}')
+        prism_length=float(round(prism_length))
+    if tissue_depth is not None and (not math.isfinite(tissue_depth) or tissue_depth<=0):raise ValueError('--tissue-depth must be finite and >0 micron')
     if diffusion is not None and (not math.isfinite(diffusion) or diffusion<=0):raise ValueError('D must be finite and >0')
     if concentration is not None and (not math.isfinite(concentration) or concentration<0):raise ValueError('C must be finite and >=0')
     if seed is not None and not 0<=seed<2**31:raise ValueError('Seed must be0..2^31−1')
@@ -90,9 +185,52 @@ def prepare(geometry,population,diffusion=None,concentration=None,seed=None,thre
     project=ROOT/'sample_projects_intracellular/boolean'/('physispatial_'+geometry)
     tree=ET.parse(project/'config'/population/'PhysiCell_settings.xml');root=tree.getroot();before=xml_values(tree)
     domain=[float(root.findtext('domain/'+k)) for k in ['x_min','x_max','y_min','y_max','z_min','z_max']]
+    drug='microenvironment_setup/variable[@name="drug_A"]/physical_parameter_set/'
+    apoptosis_nodes=root.findall('cell_definitions/cell_definition/custom_data/apoptosis_rate')
+    if apoptosis_rate is not None and len(apoptosis_nodes)!=len(root.findall('cell_definitions/cell_definition')):
+        raise ValueError('--apoptosis-rate: not every cell definition has custom_data/apoptosis_rate')
+    # Frente del tejido compactado según la ley, con los D, k y C efectivos de esta ejecución.
+    front_law=None
+    if tissue_front_from_law:
+        D=diffusion if diffusion is not None else float(root.findtext(drug+'diffusion_coefficient'))
+        k=decay if decay is not None else float(root.findtext(drug+'decay_rate'))
+        C=concentration if concentration is not None else float(root.findtext('user_parameters/drug_conc'))
+        tissue_front_distance,law,L=front_from_law(D,k,C,c_star,front_margin)
+        front_law=dict(L=L,c_star=c_star,front_margin=front_margin,law_front_distance=law,D=D,decay=k,C=C)
+        if tissue_front_distance<MIN_FRONT_DISTANCE:raise ValueError(f'--tissue-front-from-law gives a front {tissue_front_distance:.1f} micron from the source (law {law:.1f} minus margin {front_margin:g}); it must be >={MIN_FRONT_DISTANCE}')
+    if tissue_depth is not None:
+        # Longitud interior mínima, en vóxeles enteros, para que quepan tissue_depth µm de tejido detrás del frente.
+        prism_length=float(20*math.ceil((tissue_front_distance+tissue_depth)/20-1e-9))
+        if prism_length>PRISM_ORIGINAL_LENGTH:raise ValueError(f'--tissue-depth {tissue_depth:g} with the front {tissue_front_distance:g} micron from the source needs a prism of {prism_length:g} micron, longer than the original {PRISM_ORIGINAL_LENGTH}')
+    # Prisma recortado: tapa nueva, dominio nuevo y TSV de vóxeles regenerados (todo en memoria hasta crear la carpeta).
+    cap_x=prism_cap_x(PRISM_ORIGINAL_LENGTH);cut=None;full_domain=list(domain)
+    if prism_length is not None:
+        if domain[0]!=PRISM_DOMAIN['x_min'] or float(root.findtext('domain/dx'))!=PRISM_DOMAIN['dx']:raise ValueError('--prism-length expects the original prism domain (x_min=-600, dx=20)')
+        cap_x,cap_i,shift,domain=prism_cut(domain,prism_length);nx=int(round((domain[1]-domain[0])/PRISM_DOMAIN['dx']))
+        ecm_value=root.findtext('user_parameters/ecm_density_file').strip()
+        ecm_rows=cut_prism_ecm(read_voxel_tsv(project/ecm_value),cap_i,shift)
+        cut=dict(cap_x=cap_x,cap_i=cap_i,shift=shift,ecm_name=f'{Path(ecm_value).stem}_P{prism_length:g}.tsv',ecm_lines=['x\ty\tz']+['\t'.join(map(str,v)) for v in ecm_rows])
+        if source_footprint=='original':
+            source_value=root.findtext('user_parameters/blood_source_file').strip()
+            cut.update(source_name=f'{Path(source_value).stem}_P{prism_length:g}.tsv',source_lines=shift_voxel_lines((project/source_value).read_text(),shift))
+            assert all(0<=int(l.split('\t')[0])<nx for l in cut['source_lines'])
+        assert all(0<=v[0]<nx for v in ecm_rows)
     cell_rows=None
-    if initial_tissue!='original':cell_rows=prism_tissue_rows(fill_fraction);cells_name=f'cells_prisma_{initial_tissue}_{fill_fraction:g}.csv'
-    if cells_file is not None:cell_rows=read_cells_csv(cells_file,domain);cells_name='custom_'+re.sub(r'[^A-Za-z0-9_.-]','_',Path(cells_file).name)
+    if initial_tissue=='full-section':cell_rows=prism_tissue_rows(fill_fraction);cells_name=f'cells_prisma_{initial_tissue}_{fill_fraction:g}.csv'
+    if compact:
+        seed_value=seed if seed is not None else int(root.findtext('user_parameters/random_seed'))
+        cell_rows=compact_tissue_rows(tissue_front_distance,cell_spacing,seed_value,cap_x)
+        cells_name=f'cells_prisma_compact_{cell_spacing:g}_{tissue_front_distance:.1f}.csv'
+    if cells_file is not None:cell_rows=read_cells_csv(cells_file,full_domain);cells_name='custom_'+re.sub(r'[^A-Za-z0-9_.-]','_',Path(cells_file).name)
+    if cut is not None:
+        # El tejido inicial (cualquier preset o CSV propio) tiene que quedar delante de la cara de la tapa nueva.
+        rows=cell_rows
+        if rows is None:
+            positions=root.find('initial_conditions/cell_positions')
+            rows=read_cells_csv(project/Path(positions.findtext('folder').strip())/positions.findtext('filename').strip(),full_domain)
+        face=cap_x+PRISM_DOMAIN['dx']/2;behind=[r for r in rows if r[0]<=face]
+        if behind:raise ValueError(f'The initial tissue does not fit in the cut prism: {len(behind)} cells at x<={face:g} (new end cap face; '
+                                   f'smallest x={min(r[0] for r in behind):g}). Use a longer --prism-length/--tissue-depth or a tissue that starts at the new cap')
     parent=Path(output_root or ROOT/'physispatial_runs').resolve()
     if not re.fullmatch(r'[A-Za-z0-9_/.-]+',str(parent)):raise ValueError('Original C++ shell-copy requires paths without spaces/metacharacters')
     name=name or geometry+'_'+population+'_'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
@@ -106,6 +244,25 @@ def prepare(geometry,population,diffusion=None,concentration=None,seed=None,thre
     if smoke_minutes is not None:root.find('overall/max_time').text=format(smoke_minutes,'.17g')
     if max_time is not None:root.find('overall/max_time').text=format(max_time,'.17g')
     if drug_time is not None:root.find('user_parameters/time_remove_o2').text=format(drug_time,'.17g')
+    # apoptosis_rate se lee en C++ con una variable static de la primera célula que pasa: las tres definiciones deben coincidir.
+    if apoptosis_rate is not None:
+        for node in apoptosis_nodes:node.text=format(apoptosis_rate,'.17g')
+    if drug_half_max is not None:root.find('user_parameters/drug_X_half_max').text=format(drug_half_max,'.17g')
+    if drug_hill is not None:root.find('user_parameters/drug_X_Hill_coeff').text=format(drug_hill,'.17g')
+    if decay is not None:root.find(drug+'decay_rate').text=format(decay,'.17g')
+    if save_interval is not None:root.find('save/full_data/interval').text=format(save_interval,'.17g')
+    # Solo por coherencia del XML: el main.cpp del prisma nunca entra en su bloque de SVG durante la
+    # simulación (compara con next_full_save_time justo después de incrementarlo) y escribe initial.svg,
+    # legend.svg y final.svg sin mirar save/SVG. Con este main.cpp, --no-svg no cambia el coste.
+    if no_svg:root.find('save/SVG/enable').text='false'
+    if cut is not None:
+        root.find('domain/x_min').text=format(domain[0],'.17g')
+        ecm_path='./config/'+population+'/'+cut['ecm_name'];assert not (run/ecm_path).exists(),ecm_path
+        write_voxel_tsv(run/ecm_path,cut['ecm_lines']);root.find('user_parameters/ecm_density_file').text=ecm_path
+        if 'source_name' in cut:
+            # Fuentes originales desplazadas: se conserva la primera línea, que el lector salta (99 vóxeles, como el original).
+            source_path='./config/'+population+'/'+cut['source_name'];assert not (run/source_path).exists(),source_path
+            write_voxel_tsv(run/source_path,cut['source_lines']);root.find('user_parameters/blood_source_file').text=source_path
     if cell_rows is not None:
         positions=root.find('initial_conditions/cell_positions')
         if positions is None or positions.get('enabled','false').lower()!='true':raise ValueError('This configuration does not load cells from CSV')
@@ -125,7 +282,12 @@ def prepare(geometry,population,diffusion=None,concentration=None,seed=None,thre
       'PhysiCell_settings/user_parameters[0]/drug_conc[0]','PhysiCell_settings/user_parameters[0]/random_seed[0]',
       'PhysiCell_settings/parallel[0]/omp_num_threads[0]','PhysiCell_settings/save[0]/folder[0]','PhysiCell_settings/overall[0]/max_time[0]',
       'PhysiCell_settings/user_parameters[0]/time_remove_o2[0]','PhysiCell_settings/initial_conditions[0]/cell_positions[0]/filename[0]',
-      'PhysiCell_settings/user_parameters[0]/blood_source_file[0]'}
+      'PhysiCell_settings/user_parameters[0]/blood_source_file[0]',
+      'PhysiCell_settings/user_parameters[0]/drug_X_half_max[0]','PhysiCell_settings/user_parameters[0]/drug_X_Hill_coeff[0]',
+      'PhysiCell_settings/microenvironment_setup[0]/variable[1]/physical_parameter_set[0]/decay_rate[0]',
+      'PhysiCell_settings/save[0]/full_data[0]/interval[0]','PhysiCell_settings/domain[0]/x_min[0]',
+      'PhysiCell_settings/user_parameters[0]/ecm_density_file[0]','PhysiCell_settings/save[0]/SVG[0]/enable[0]'}
+    allowed|={f'PhysiCell_settings/cell_definitions[0]/cell_definition[{i}]/custom_data[0]/apoptosis_rate[0]' for i in range(len(apoptosis_nodes))}
     assert not set(changed)-allowed,changed
     config=run/'config/run.xml';tree.write(config,encoding='utf-8',xml_declaration=True)
     files={}
@@ -148,6 +310,16 @@ def prepare(geometry,population,diffusion=None,concentration=None,seed=None,thre
       source_voxels=effective_sources(run/root.findtext('user_parameters/blood_source_file').strip()) if geometry=='prism' else None,
       cells_file_source=str(Path(cells_file).resolve()) if cells_file is not None else None,
       initial_cells_csv=cells_csv,initial_cells=n_cells,
+      apoptosis_rate=(lambda v:v[0] if len(v)==1 else v)(sorted({float(n.text) for n in apoptosis_nodes})),
+      drug_half_max=float(root.findtext('user_parameters/drug_X_half_max')),drug_hill=float(root.findtext('user_parameters/drug_X_Hill_coeff')),
+      decay=float(root.findtext(drug+'decay_rate')),save_interval=float(root.findtext('save/full_data/interval')),
+      svg_enabled=root.findtext('save/SVG/enable','').strip().lower()=='true',
+      cell_spacing=cell_spacing if compact else None,jitter=COMPACT_JITTER if compact else None,
+      tissue_front_distance=tissue_front_distance if compact else None,tissue_front_law=front_law,
+      prism_length=prism_length,tissue_depth=tissue_depth,domain_x_min=domain[0],
+      voxel_shift=cut['shift'] if cut is not None else None,end_cap_x=cap_x if geometry=='prism' else None,
+      ecm_file=root.findtext('user_parameters/ecm_density_file','').strip() or None,
+      ecm_voxels=effective_sources(run/root.findtext('user_parameters/ecm_density_file').strip()) if geometry=='prism' else None,
       concentration_units='original numeric convention; unresolved unit labels; no conversion',
       diffusion_units='micron^2/min',changed_XML_elements=changed,input_sha256=files,run_xml_sha256=sha(config))
     (run/'run_manifest.json').write_text(json.dumps(manifest,indent=2));return run
@@ -210,14 +382,35 @@ def main():
     t=p.add_argument_group('TFM options')
     t.add_argument('--max-time',type=float,help='simulated horizon in min (overall/max_time); default: original 300000')
     t.add_argument('--drug-time',type=float,help='minute at which drug sources switch on (user_parameters/time_remove_o2); 0 = from the start; default: original (35000 prism, 30000 cylinder/sphere)')
-    t.add_argument('--initial-tissue',choices=INITIAL_TISSUES,default='original',help='prism only: original (1216 cells, x -470..-110, y,z -70..70) or full-section (10x10 section y,z -70..110, from the end cap at x=-490; length set by --fill-fraction)')
+    t.add_argument('--initial-tissue',choices=INITIAL_TISSUES,default='original',help='prism only: original (1216 cells, x -470..-110, y,z -70..70), full-section (10x10 section y,z -70..110, from the end cap at x=-490; length set by --fill-fraction) or compact (cubic lattice of --cell-spacing from the end cap to the front, >=20 micron from ECM voxels, +-1 micron seeded jitter)')
     t.add_argument('--fill-fraction',type=float,help='with full-section: fraction of the tube interior filled, rounded to whole 20 micron slices; default 0.75 (38 slices, 3800 cells, front at x=250)')
     t.add_argument('--source-footprint',choices=SOURCE_FOOTPRINTS,default='original',help='prism only: original (y,z -90..90, 99 voxels used) or tube (y,z -70..110, all 100 voxels used, matching the tube interior)')
     t.add_argument('--cells-file',help='prism/cylinder: own CSV with x,y,z,type per line (micron, no header); copied into the run')
+    m=p.add_argument_group('Model parameters (ABC) and output')
+    m.add_argument('--apoptosis-rate',type=float,help='custom_data/apoptosis_rate in every cell definition (1/min); original 6e-6')
+    m.add_argument('--drug-half-max',type=float,help='user_parameters/drug_X_half_max; original 1e-7')
+    m.add_argument('--drug-hill',type=float,help='user_parameters/drug_X_Hill_coeff; original 2')
+    m.add_argument('--decay',type=float,help='decay_rate of drug_A (1/min); original 0.1')
+    m.add_argument('--save-interval',type=float,help='save/full_data/interval (min) between output*.xml/.mat states; original 1000')
+    m.add_argument('--no-svg',action='store_true',help='save/SVG/enable=false, for a consistent XML only: the prism main.cpp never writes '
+                   'snapshot SVGs during the run and always writes initial.svg, legend.svg and final.svg, so this does not change the cost')
+    c=p.add_argument_group('Cheaper prism runs: compact initial tissue and cut prism')
+    c.add_argument('--cell-spacing',type=float,help='with compact: distance between neighbouring cell centres in micron (12..40); default 16')
+    c.add_argument('--tissue-front-distance',type=float,help='with compact: distance in micron from the source plate (x=510) to the tissue front (>=20)')
+    c.add_argument('--tissue-front-from-law',action='store_true',help='with compact: front distance d = sqrt(D/k)*ln(C/C*) - margin, with the D, k and C of this run')
+    c.add_argument('--c-star',type=float,help=f'with --tissue-front-from-law: C* of the law; default {DEFAULT_C_STAR:g} (reference configuration only)')
+    c.add_argument('--front-margin',type=float,help=f'with --tissue-front-from-law: micron subtracted from the law (front closer to the source); default {DEFAULT_FRONT_MARGIN:g}')
+    c.add_argument('--prism-length',type=float,help='prism only: interior length in micron from the end cap to the source plate (multiple of 20, 40..1000; original 1000). '
+                   'Moves the ECM end cap, starts the domain one voxel behind it and regenerates the voxel-index ECM and source files')
+    c.add_argument('--tissue-depth',type=float,help='with compact: micron of tissue behind the initial front; sets --prism-length to the front distance plus this depth, rounded up to 20 micron')
     a=p.parse_args()
     try:
         run=prepare(a.geometry,a.population,a.diffusion,a.concentration,a.seed,a.threads,a.output_root,a.name,a.smoke_minutes,
-                    a.max_time,a.drug_time,a.initial_tissue,a.cells_file,a.fill_fraction,a.source_footprint)
+                    a.max_time,a.drug_time,a.initial_tissue,a.cells_file,a.fill_fraction,a.source_footprint,
+                    apoptosis_rate=a.apoptosis_rate,drug_half_max=a.drug_half_max,drug_hill=a.drug_hill,decay=a.decay,
+                    save_interval=a.save_interval,cell_spacing=a.cell_spacing,tissue_front_distance=a.tissue_front_distance,
+                    tissue_front_from_law=a.tissue_front_from_law,c_star=a.c_star,front_margin=a.front_margin,
+                    prism_length=a.prism_length,tissue_depth=a.tissue_depth,no_svg=a.no_svg)
         print(run,flush=True)
         if not a.prepare_only:execute(run,a.jobs,a.timeout,a.memory_gb)
     except (ValueError,AssertionError,RuntimeError,OSError,subprocess.CalledProcessError) as error:p.exit(1,str(error)+'\n')

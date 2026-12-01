@@ -111,6 +111,14 @@ python3 -B physispatial_tools/run.py \
 | `--fill-fraction` | con `full-section`: fracción del interior del tubo que se llena, redondeada a rodajas enteras de 20 µm. Por defecto 0,75: 38 rodajas, 3.800 células, frente en x = 250. Con 0,5: 25 rodajas, 2.500 células, frente en x = -10 |
 | `--source-footprint` | sólo prisma. `original` (placa en x = 510 con y,z de -90 a 90, desplazada 20 µm respecto al tubo; el lector se salta la primera línea y usa 99 vóxeles) o `tube` (placa con y,z de -70 a 110, igual que la sección del tubo y de `full-section`; el fichero lleva cabecera para que se usen los 100 vóxeles). Cambia `user_parameters/blood_source_file` |
 | `--cells-file` | prisma o cilindro: un CSV propio (`x,y,z,tipo` en µm, sin cabecera). Se valida, se copia a la ejecución como `custom_<nombre>.csv` y se usa en lugar del original |
+| `--apoptosis-rate` | `custom_data/apoptosis_rate` en las **tres** definiciones de célula (1/min; original 6e-6). El C++ lo lee una sola vez, de la primera célula que pasa, con una variable `static`, así que se cambian siempre las tres a la vez |
+| `--drug-half-max` | `user_parameters/drug_X_half_max` (original 1e-7) |
+| `--drug-hill` | `user_parameters/drug_X_Hill_coeff` (original 2) |
+| `--decay` | `decay_rate` de `drug_A` (1/min; original 0,1). La longitud del frente es L = √(D/k) |
+| `--save-interval` | `save/full_data/interval`: minutos entre estados guardados (`outputNNNNNNNN.xml` y sus `.mat`; original 1.000) |
+| `--no-svg` | `save/SVG/enable` a `false`, sólo para que el XML sea coherente. **No cambia el coste:** el `main.cpp` del prisma nunca guarda SVG durante la simulación (el bloque de SVG no se ejecuta nunca) y siempre escribe `initial.svg`, `legend.svg` y `final.svg` |
+| `--initial-tissue compact` | sólo prisma: tejido compactado desde la tapa hasta el frente (ver más abajo) |
+| `--prism-length`, `--tissue-depth` | sólo prisma: recorta el prisma por detrás del tejido (ver más abajo). Cambian `domain/x_min`, `user_parameters/ecm_density_file` y, con las fuentes originales, `user_parameters/blood_source_file` |
 | `--memory-gb`, `--timeout` | límites del proceso; no cambian la biología |
 
 `--prepare-only` sólo crea la carpeta; quítalo para ejecutar. D, C, el tiempo del fármaco y las células iniciales se leen al arrancar: **cambiarlos no requiere recompilar**. Cambiar de población sí. Los ficheros originales de `config/BM*` no se modifican nunca; el `run_manifest.json` guarda `drug_activation_time`, `initial_tissue`, `initial_cells` y el hash del CSV usado.
@@ -129,6 +137,54 @@ python3 -B physispatial_tools/run.py --geometry prism --population BM0 \
 
 Barridos de D × C × población × semilla (prepara, no ejecuta): `physispatial_tools/sweep.py`; ver [PHYSISPATIAL_README.md](PHYSISPATIAL_README.md#dc-parameter-sweeps).
 
+> **Nota para Rafa.** Si editaste a mano `apoptosis_rate` o el intervalo de guardado en los XML de `config/BM*`, restaura los originales antes de actualizar la rama:
+>
+> ```bash
+> git restore sample_projects_intracellular/boolean/physispatial_prism/config
+> ```
+>
+> y a partir de entonces usa las opciones (`--apoptosis-rate 6e-5 --save-interval 100` en la configuración de referencia). Con los XML editados, `validate_integration.py` falla y los `run_manifest.json` no registran esos cambios, porque `run.py` compara con el XML que lee. Los valores que usaste en ejecuciones antiguas están en el `config/run.xml` de cada carpeta de ejecución.
+
+### Tejido compactado (`--initial-tissue compact`)
+
+Sirve para empezar con el tejido ya compactado y cerca del frente previsto, en lugar de esperar miles de minutos a que crezca.
+
+- Rejilla cúbica con `--cell-spacing` µm entre centros (por defecto 16; se admite de 12 a 40). En y,z va centrada en la sección del tubo sin ningún centro a menos de 20 µm del centro de un vóxel de ECM, igual que `full-section`. Con 16 µm salen 12 × 12 = 144 células por rodaja, con y,z de -68 a 108.
+- En x, la última rodaja está en el frente (x = 510 - d) y las demás van hacia atrás cada `--cell-spacing` µm hasta la tapa.
+- Cada coordenada lleva una perturbación uniforme de ±1 µm generada con la semilla de la ejecución (`--seed`, o la del XML si no se da): la misma semilla da el mismo tejido. La rejilla se coloca 1 µm más hacia dentro para que, con la perturbación, se siga respetando la distancia de 20 µm al ECM.
+- El frente se fija con una de estas dos opciones (una y sólo una):
+  - `--tissue-front-distance d`: distancia en µm desde la placa de fuentes (x = 510) hasta el frente. Mínimo 20 (frente en x = 490 como mucho).
+  - `--tissue-front-from-law`: d = √(D/k) · ln(C/C*) menos un margen, con los D, k y C de la ejecución, `--c-star` (por defecto 1,546e-8) y `--front-margin` (por defecto 50 µm). Si C ≤ C* o el d que sale es menor de 20 µm, da error.
+- **Ojo en el ABC:** C* = 1,546e-8 sólo vale para la configuración de referencia. Si cambian `--drug-half-max`, `--drug-hill` o `--apoptosis-rate`, C* cambia. Es más seguro un `--tissue-front-distance` fijo, más cerca de la fuente que el frente más cercano posible dentro de los rangos de los parámetros, para que el tejido siempre retroceda (morir es más rápido que crecer).
+- Con d = 490 (frente en x = 20) y el prisma entero salen 4.608 células con 16 µm (32 rodajas) y 5.915 con 14,8 µm. La franja de 20 µm sin células junto a las paredes hace que, con el mismo paso, la densidad inicial sea algo menor que la del estacionario de referencia (unas 5.500 células con el frente a 491 µm).
+- Con el tejido compactado, el tiempo hasta el estacionario deja de ser comparable con el de la configuración de referencia.
+- El manifest guarda `cell_spacing`, `jitter`, `tissue_front_distance` y, con la ley, `tissue_front_law` (L, C*, margen y la distancia sin margen).
+
+### Prisma recortado (`--prism-length` o `--tissue-depth`)
+
+Quita el tramo del prisma que queda detrás del tejido y, con él, parte del dominio de difusión.
+
+- `--prism-length P`: longitud interior en µm desde la cara de la tapa hasta la placa de fuentes (múltiplo de 20, de 40 a 1.000; el original es 1.000). La tapa de ECM pasa al vóxel con centro en x = 490 - P y el dominio empieza un vóxel por detrás de ella: `domain/x_min` = 460 - P. Con P = 1.000 la geometría es la original y sólo se recorta el dominio (de x = -600 a -540).
+- `--tissue-depth T`, sólo con `compact`: fija P = d + T redondeado hacia arriba a 20 µm, para que haya al menos T µm de tejido detrás del frente inicial. Es la opción que hay que subir si el recorte mueve el frente.
+- Los ficheros de ECM y de fuentes usan **índices de vóxel**, no µm. Como x_min sube un número entero m de vóxeles, los centros de vóxel no se mueven: sólo cambia el índice, i nuevo = i original - m (j y k no cambian). `run.py` genera dentro de la ejecución:
+  - `ecm_prisma_P<P>.tsv`: la tapa original (12 × 12 vóxeles) en la posición nueva y las paredes que quedan por delante de ella.
+  - con `--source-footprint original`, `prisma_wall_drug_2_P<P>.tsv`: las mismas líneas que el original con i desplazado, incluida la primera, que el lector se salta (se siguen usando 99 vóxeles). Con `--source-footprint tube` las fuentes ya se calculan a partir del dominio.
+  - Todos llevan cabecera (o la primera línea descartable) y no acaban en salto de línea, como necesita el lector de `custom.cpp`.
+- El tejido inicial tiene que quedar delante de la cara de la tapa nueva; si no, `run.py` da error y no crea la carpeta. `full-section` empieza siempre en x = -490, así que sólo es compatible con P = 1.000; el tejido `original` necesita P ≥ 980.
+- El manifest guarda `prism_length`, `tissue_depth`, `domain_x_min`, `voxel_shift`, `end_cap_x`, `ecm_file`, `ecm_voxels` y el hash de cada fichero generado.
+
+**Oxígeno al recortar.** El oxígeno tiene condiciones de Dirichlet (38 mmHg) en todas las caras del dominio, así que al subir `x_min` esa cara queda más cerca del tejido. Las células no consumen oxígeno (no tienen `uptake_rate`; sólo hay intercambio pasivo) y las caras y,z ya están a menos de 110 µm de cualquier célula. Se comprobó con dos ejecuciones de 20 min con el mismo tejido (frente a 490 µm, 200 µm de tejido), una con el prisma recortado a 700 µm y otra con el prisma entero: en el interior del tubo el oxígeno sube como mucho 0,21 mmHg (sin recorte va de 37,5 a 37,8 mmHg) y el fármaco cambia menos de 4e-5 veces C. El oxígeno sólo actúa sobre las células a través de la proliferación (proporcional a pO2 - 5 entre 5 y 160 mmHg, así que 0,21 mmHg son un 0,6 % como mucho) y de la hipoxia y la necrosis (umbrales de 15 y 5 mmHg, muy por debajo de 37 mmHg). Si el recorte mueve el frente, será por tener menos tejido detrás, no por el oxígeno; eso se comprueba en la tarea 4.
+
+Ejemplo (configuración rápida para C = 1,2e-6: tejido compactado con el frente a 490 µm, 200 µm de tejido por detrás y el resto de la configuración de referencia):
+
+```bash
+python3 -B physispatial_tools/run.py --geometry prism --population BM0 \
+  --diffusion 1250 --concentration 1.2e-6 --seed 42 --threads 1 \
+  --apoptosis-rate 6e-5 --save-interval 100 --no-svg --drug-time 0 --max-time 30000 \
+  --initial-tissue compact --tissue-front-distance 490 --tissue-depth 200 \
+  --source-footprint tube --name prisma_rapida_C1.2e-6
+```
+
 ## 5. Salidas
 
 En `physispatial_runs/<nombre>/output/`: `initial.xml`, `outputNNNNNNNN.xml` con sus `_cells.mat` y `_microenvironment0.mat`, `final.xml`, el CSV de estados booleanos y SVG. Se leen con pcdl. Una ejecución es válida sólo si existe `final.xml` al tiempo pedido y el manifiesto dice `FINISHED`: el `main` original puede devolver 0 aunque haya capturado una excepción.
@@ -144,7 +200,7 @@ Misma receta que en el portátil, cargando antes el módulo de GCC (≥ 11) y co
 ```bash
 python3 -B physispatial_tools/validate_integration.py   # 17 comprobaciones estáticas y de interfaz
 python3 -B physispatial_tools/test_sweeps.py            # 4 comprobaciones de barridos
-python3 -B physispatial_tools/test_tfm_options.py       # 13 comprobaciones de las opciones del TFM
+python3 -B physispatial_tools/test_tfm_options.py       # 34 comprobaciones de las opciones del TFM
 ```
 
 GitHub Actions ([.github/workflows/physispatial.yml](.github/workflows/physispatial.yml)) compila las tres geometrías, pasa estas comprobaciones y hace el smoke run del prisma en cada push a `main` y en cada pull request. Cilindro y esfera no caben en la memoria de un runner estándar.
