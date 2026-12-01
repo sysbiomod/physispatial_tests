@@ -2,16 +2,16 @@
 
 Pruebas unitarias de **PhysiSpatial** sobre PhysiBoSS para las tres geometrías idealizadas de la tarea 2.2 de SPIRE: **prisma**, **cilindro** y **esfera**.
 
-Este repositorio contiene la distribución completa que preparó Alejandro Madrid (octubre de 2026): PhysiBoSS **v2.2.3** (PhysiCell 1.14.0, commit upstream `514efcfce9d0`), la librería MaBoSS 2.5.6 en código fuente (se compila sin conexión a internet) y los tres proyectos recuperados de los experimentos originales de MN5. Está pensado para que **Rafa** (TFM) y **Jorge** (doctorado) lo clonen, compilen y ejecuten sin tocar C++.
+Este repositorio contiene la distribución completa preparada por Alejandro Madrid (octubre de 2026): PhysiBoSS **v2.2.3** (PhysiCell 1.14.0, commit upstream `514efcfce9d0`), la librería MaBoSS 2.5.6 en código fuente (se compila sin conexión a internet) y los tres proyectos recuperados de los experimentos originales de MN5. Está pensado para clonarlo, compilarlo y ejecutarlo sin tocar C++.
 
-- Documentación técnica original de Alejandro (en inglés): [PHYSISPATIAL_README.md](PHYSISPATIAL_README.md)
+- Documentación técnica original de la distribución (en inglés): [PHYSISPATIAL_README.md](PHYSISPATIAL_README.md)
 - Validación de la corrección del generador aleatorio de TNFalpha (en inglés): [VALIDATION_REPORT.md](VALIDATION_REPORT.md)
 - Procedencia exacta de cada fichero: [CODE_PROVENANCE.md](CODE_PROVENANCE.md)
 - README de cada proyecto: [prisma](sample_projects_intracellular/boolean/physispatial_prism/README.md), [cilindro](sample_projects_intracellular/boolean/physispatial_cylinder/README.md), [esfera](sample_projects_intracellular/boolean/physispatial_sphere/README.md)
 
 ## Estado comprobado (29-10-2026)
 
-Comprobado desde una copia limpia del ZIP de Alejandro en Ubuntu 24.04 (WSL2), GCC 13.3, GNU Make 4.3, flex 2.6.4, bison 3.8.2, Python 3.12, 24 CPU y 62 GB de RAM.
+Comprobado desde una copia limpia de la distribución en Ubuntu 24.04 (WSL2), GCC 13.3, GNU Make 4.3, flex 2.6.4, bison 3.8.2, Python 3.12, 24 CPU y 62 GB de RAM.
 
 | Prueba | Prisma | Cilindro | Esfera |
 | --- | --- | --- | --- |
@@ -21,9 +21,9 @@ Comprobado desde una copia limpia del ZIP de Alejandro en Ubuntu 24.04 (WSL2), G
 | Memoria máxima (RSS) | ~1 GB | ~8,3 GB | ~39 GB (BM0), ~25 GB (BM1/BM2) |
 | Tiempo de pared del smoke (8 hilos) | ~8 s | ~1 min | ~5 min (BM0), ~3 min (BM1) |
 
-Además pasan las comprobaciones de Alejandro: `validate_integration.py` (17 comprobaciones) y `test_sweeps.py` (4 comprobaciones).
+Además pasan las comprobaciones de la distribución: `validate_integration.py` (17 comprobaciones) y `test_sweeps.py` (4 comprobaciones).
 
-Novedad respecto al informe de Alejandro: los smoke runs completos de **cilindro y esfera** no se habían podido ejecutar por falta de memoria; aquí terminan bien (estado `FINISHED`). Lo que tarda y lo que ocupa memoria es la **inicialización** (crear las células y sus redes booleanas MaBoSS), no los minutos simulados.
+Novedad respecto al informe de validación original: los smoke runs completos de **cilindro y esfera** no se habían podido ejecutar por falta de memoria; aquí terminan bien (estado `FINISHED`). Lo que tarda y lo que ocupa memoria es la **inicialización** (crear las células y sus redes booleanas MaBoSS), no los minutos simulados.
 
 > **Ojo con la memoria.** El prisma corre en cualquier portátil. El cilindro necesita ~8 GB libres dentro de WSL. La esfera necesita ~40 GB y **debe ejecutarse en Garnatxa**, no en el portátil.
 
@@ -121,7 +121,7 @@ Al analizar, **excluye la fila `total_attack_time`** de las matrices de células
 
 ## 6. Garnatxa (SLURM)
 
-Misma receta que en el portátil, cargando antes el módulo de GCC (≥ 11) y comprobando flex y bison (`bash physispatial_tools/check_environment.sh`); como MaBoSS va incluido, no hace falta salida a internet desde el clúster. Hay una plantilla de array de SLURM para barridos preparados con `sweep.py`: [physispatial_tools/slurm_array.sbatch](physispatial_tools/slurm_array.sbatch). Se escribió para MN5: ajusta `--mem` según la tabla de arriba (la esfera necesita ≥ 48 GB) y pasa partición y cuenta de Garnatxa en la línea de `sbatch`. Los nombres de módulos y colas los confirma Jorge (protocolo técnico, sección 6).
+Misma receta que en el portátil, cargando antes el módulo de GCC (≥ 11) y comprobando flex y bison (`bash physispatial_tools/check_environment.sh`); como MaBoSS va incluido, no hace falta salida a internet desde el clúster. Hay una plantilla de array de SLURM para barridos preparados con `sweep.py`: [physispatial_tools/slurm_array.sbatch](physispatial_tools/slurm_array.sbatch). Se escribió para MN5: ajusta `--mem` según la tabla de arriba (la esfera necesita ≥ 48 GB) y pasa partición y cuenta de Garnatxa en la línea de `sbatch`.
 
 ## 7. Comprobaciones automáticas
 
@@ -134,7 +134,7 @@ GitHub Actions ([.github/workflows/physispatial.yml](.github/workflows/physispat
 
 ## 8. Cosas a saber
 
-- **Rafa compila, no modifica C++.** Si hace falta un observable nuevo que no salga de las salidas, lo escribe Jorge.
+- **Las pruebas se compilan y ejecutan sin modificar C++.** Un observable nuevo que no salga de las salidas requiere cambiar `custom_modules/`.
 - No borres ni renombres ficheros de `config/BM*`: los `norm_0.cfg` tienen contenidos distintos en cada población aunque se llamen igual. La población se elige con `POPULATION=` o `--population`.
 - `make reset` vuelve al Makefile por defecto de PhysiBoSS y mantiene los tres objetivos `physispatial-*`. `make clean` borra objetos y el ejecutable.
 - `physispatial_runs/`, `physispatial_work/`, `output_*/`, los ejecutables y los ficheros que copia la carga de un proyecto (`main.cpp`, `custom_modules/`, `config/BM*`) están en `.gitignore`: no se suben al repositorio.
