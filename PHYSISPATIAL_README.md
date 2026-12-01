@@ -6,7 +6,7 @@ PhysiSpatial combines extracellular transport, spatial cellular mechanics and st
 
 ## Measured validation status
 
-All three projects compile;17 interface +4 sweep checks and18 source-function probes pass. Full Prism smoke completes and matches the previous scaffold except one known uninitialized field. Full cellular Cylinder/Sphere runtime remains pending adequate-memory compute resources; source probes are not full trajectories. See VALIDATION_REPORT.md.
+All three projects compile;17 interface +4 sweep checks and18 source-function probes pass. Full Prism smoke completes and matches the previous scaffold except one known uninitialized field. Full cellular Cylinder/Sphere runtime remains pending adequate-memory compute resources; source probes are not full trajectories.
 
 ## Layout
 
@@ -20,7 +20,7 @@ sample_projects_intracellular/boolean/
         main.cpp  Makefile  custom_modules/  config/  profiles/  README.md
 physispatial_tools/                    parameter preparation, sweeps, tests, SLURM
 physispatial_provenance/                original hashes, defaults, patches, licenses
-physispatial_validation/                actual measured build/probe/smoke evidence
+physispatial_validation/tnfalpha_rng/   TNFalpha RNG seeding fix: validation scripts and evidence
 ```
 
 There is no independent root src/, models/ or geometries/ architecture. The bundled original MaBoSS2.5.6 source builds offline. No precompiled historical executable is required. New tests retain original physics and Boolean contents; minor resource-path relocation and Makefile plumbing are fully documented. The historical Cylinder/Sphere BioFVM OpenMP source variants and quiet CSV-loader implementation are flat custom_modules/historical_*.cpp sources, compiled only by these new projects. **Upstream core/modules/BioFVM files are never overwritten.**
@@ -129,4 +129,4 @@ Each run has three independent sources of randomness, each controlled by its own
 python3 -B physispatial_tools/validate_integration.py
 ```
 
-Outputs follow original XML save intervals: initial/final and indexed XML/MAT, SVGs and Boolean CSV where emitted. full_cell MAT contains original positions/volume/phenotype; profile identity must be taken from the manifest, not cell_type0. Original Ramachandran penetration metrics are not recalculated here. Read VALIDATION_REPORT.md for what actually completed versus probes/full runtime pending, CODE_PROVENANCE.md for exact hashes and unrecoverable historical commits, and THIRD_PARTY_NOTICES.md before public release. Biological-model/input redistribution rights need author confirmation; no blanket new license is imposed on recovered models.
+Outputs follow original XML save intervals: initial/final and indexed XML/MAT, SVGs and Boolean CSV where emitted. full_cell MAT contains original positions/volume/phenotype; profile identity must be taken from the manifest, not cell_type0. Original Ramachandran penetration metrics are not recalculated here. Read CODE_PROVENANCE.md for exact hashes and unrecoverable historical commits, and THIRD_PARTY_NOTICES.md before public release. Biological-model/input redistribution rights need author confirmation; no blanket new license is imposed on recovered models.

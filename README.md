@@ -5,7 +5,7 @@ Pruebas unitarias de **PhysiSpatial** sobre PhysiBoSS para las tres geometrías 
 Este repositorio contiene la distribución completa que preparó Alejandro Madrid (octubre de 2026): PhysiBoSS **v2.2.3** (PhysiCell 1.14.0, commit upstream `514efcfce9d0`), la librería MaBoSS 2.5.6 en código fuente (se compila sin conexión a internet) y los tres proyectos recuperados de los experimentos originales de MN5. Está pensado para que **Rafa** (TFM) y **Jorge** (doctorado) lo clonen, compilen y ejecuten sin tocar C++.
 
 - Documentación técnica original de Alejandro (en inglés): [PHYSISPATIAL_README.md](PHYSISPATIAL_README.md)
-- Qué se validó y qué no: [VALIDATION_REPORT.md](VALIDATION_REPORT.md)
+- Validación de la corrección del generador aleatorio de TNFalpha (en inglés): [VALIDATION_REPORT.md](VALIDATION_REPORT.md)
 - Procedencia exacta de cada fichero: [CODE_PROVENANCE.md](CODE_PROVENANCE.md)
 - README de cada proyecto: [prisma](sample_projects_intracellular/boolean/physispatial_prism/README.md), [cilindro](sample_projects_intracellular/boolean/physispatial_cylinder/README.md), [esfera](sample_projects_intracellular/boolean/physispatial_sphere/README.md)
 

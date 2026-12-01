@@ -1,3 +1,5 @@
+# Validation report
+
 ## Addendum — TNFalpha RNG seeding fix (branch fix/tnfalpha-rng-seeding, 2026-11-09)
 
 Fixes the TNFalpha activation draw (`anti_node_mapping_function()` in `custom_modules/tnf_boolean_model_interface.cpp`, identical across all three geometries), which used BioFVM's never-seeded, unsynchronized `uniform_random()`. See the main README's "Random seeds" section for the defect and the fix's design, and `CODE_PROVENANCE.md` for the changed-file hashes. Test scripts and scratch configuration: `physispatial_validation/tnfalpha_rng/`.

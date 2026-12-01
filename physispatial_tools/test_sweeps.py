@@ -24,5 +24,6 @@ def main():
         checks['invalid_parameters_rejected']='PASS'
         assert not (ROOT/'physispatial_tools/sweep.py').read_text().count('sbatch(')
         checks['preparation_does_not_submit_or_execute']='PASS'
-    (ROOT/'physispatial_validation/sweep_checks.json').write_text(json.dumps(checks,indent=2));print(len(checks),'sweep checks PASS')
+    out=ROOT/'physispatial_work/validation';out.mkdir(parents=True,exist_ok=True)
+    (out/'sweep_checks.json').write_text(json.dumps(checks,indent=2));print(len(checks),'sweep checks PASS')
 if __name__=='__main__':main()

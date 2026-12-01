@@ -23,4 +23,4 @@ The portable default config/PhysiCell_settings.xml selects BM0. config/BM0..BM2/
 
 D: microenvironment_setup/variable[@name='drug_A']/physical_parameter_set/diffusion_coefficient (micron²/min). C: user_parameters/drug_conc (original numerical units; unit labels are unresolved). Drug is initially inactive at sources; time_remove_o2 governs its original scheduled activation. Zero early drug field does not imply the concentration setting was ignored.
 
-See root VALIDATION_REPORT.md for measured checks and remaining full-runtime limits. Do not infer long-time validation from a source-only probe.
+Do not infer long-time validation from a source-only probe.
