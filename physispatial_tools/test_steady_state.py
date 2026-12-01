@@ -106,6 +106,12 @@ def main():
         rows=list(csv.DictReader(table.open()))
         check('offline_csv_has_rafa_columns',result.returncode==0 and list(rows[0])==RAFA_COLUMNS and rows[0]['ss_final']=='True'
               and rows[0]['sustained_ss_time']=='2900.0' and rows[0]['n_states']=='40' and 'less than 20 micron' in result.stderr)
+        # Conteo por columna para el ABC: 30 células a 10 µm unas de otras -> 3, 4, 4, 4, 4, 4, 4, 3 por intervalo de 40 µm.
+        counts=Path(temp)/'counts.csv'
+        subprocess.run([sys.executable,'-B',str(Path(__file__).with_name('steady_state.py')),str(out.parent),'--csv',str(Path(temp)/'x.csv'),'--counts-csv',str(counts)],check=True,capture_output=True)
+        c=next(csv.DictReader(counts.open()))
+        check('abc_counts_per_x_column',[float(c[f'count_{k}_mean']) for k in range(1,10)]==[3,4,4,4,4,4,4,3,0] and float(c['count_2_sd'])==0
+              and c['window_start']=='1000.0' and float(c['final_mean_live_cells'])==30)
         # run.py: el criterio va al manifest al preparar; opciones inválidas, sin carpeta.
         run=prepare('prism','BM0',None,None,None,1,temp,'ss',None,1000,save_interval=100,stop_at_ss=True,ss_sustained=5)
         m=json.loads((run/'run_manifest.json').read_text())

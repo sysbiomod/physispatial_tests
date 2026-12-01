@@ -424,6 +424,11 @@ def write_steady_state(run,m,monitor):
         with (run/'steady_state.csv').open('w',newline='') as f:
             writer=csv.DictWriter(f,fieldnames=steady_state.RAFA_COLUMNS,lineterminator='\n');writer.writeheader()
             writer.writerow({k:('' if row.get(k) is None else row.get(k)) for k in steady_state.RAFA_COLUMNS})
+        # Resumen para el ABC: células vivas por columna de x en la última ventana (el perfil de Rafa queda para el criterio).
+        row=steady_state.counts_row(run.name,m['concentration'],m['seed'],monitor.states,monitor,monitor.cfg)
+        with (run/'steady_state_counts.csv').open('w',newline='') as f:
+            writer=csv.DictWriter(f,fieldnames=steady_state.COUNT_COLUMNS,lineterminator='\n');writer.writeheader()
+            writer.writerow({k:('' if row.get(k) is None else row.get(k)) for k in steady_state.COUNT_COLUMNS})
 def execute(run,jobs=2,timeout=None,memory_gb=None,poll_seconds=5.0):
     run=Path(run).resolve();manifest_path=run/'run_manifest.json';m=json.loads(manifest_path.read_text())
     if m['state']!='PREPARED' or any((run/'output').iterdir()):raise ValueError('Refusing an already-started or nonempty run')

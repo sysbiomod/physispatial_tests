@@ -24,6 +24,9 @@ Needs numpy and scipy (scipy.io.loadmat); it does not use pcdl."""
 #   células vivas en todos los estados de la ventana. Desviaciones típicas con ddof = 1.
 # - first_ss_time: final de la primera ventana que cumple. sustained_ss_time: final de la primera ventana
 #   de la racha que llega hasta el último estado.
+# - Para el ABC (decidido el 1-12-2026) se usa el conteo de células vivas por columna de x, sin normalizar
+#   (counts_summary): el perfil normalizado depende del intervalo del fondo, que está un 5 a 10 % por encima de sus
+#   vecinos y cambia con el prisma recortado o el tejido compactado. El perfil de Rafa sigue en el criterio.
 # - Una diferencia a propósito: el fichero de fuentes se lee como lo lee custom.cpp (siempre se salta la
 #   primera línea). Con las fuentes tube, que llevan cabecera, es lo mismo que hace Rafa; así también
 #   funciona con las fuentes originales, que no la llevan.
@@ -166,6 +169,7 @@ class Monitor:
                            final_live_cells_change=last['live']['change'],final_d_min_mean=last['d_min']['mean'],final_d_min_cv=last['d_min']['cv'],
                            final_d_min_change=last['d_min']['change'],final_profile_sd=last['profile_sd'],final_profile_change=last['profile_change'],
                            final_profile=[b['mean'] for b in last['bins']])
+        if len(self.states)>=self.cfg['window']:out.update(counts_summary(self.states,self.cfg))
         out['warnings']=front_warnings(out)
         return out
 def front_warnings(summary):
@@ -232,21 +236,42 @@ def load_run(path,cfg=CRITERION):
     drug=manifest.get('drug_activation_time',param('time_remove_o2',float))
     return states,dict(name=(path if output!=path else path.parent).name,concentration=manifest.get('concentration',param('drug_conc',float)),
                        seed=manifest.get('seed',param('random_seed',int)),drug_time=drug if drug is not None else 0.0)
+def counts_summary(states,cfg=CRITERION):
+    """Resumen para el ABC (decidido el 1-12-2026): células vivas por columna de x (los mismos intervalos de 40 µm
+    que el perfil, sin normalizar), media y desviación típica en la última ventana. A diferencia del perfil de Rafa,
+    no depende del intervalo más poblado, así que se puede comparar entre configuraciones (prisma recortado, tejido
+    compactado). El perfil de Rafa se sigue usando para el criterio de estacionario."""
+    window=states[-cfg['window']:];c=np.array([s['counts'] for s in window],float)
+    return dict(final_counts_mean=c.mean(axis=0).tolist(),final_counts_sd=c.std(axis=0,ddof=cfg['ddof']).tolist() if len(c)>1 else [0.0]*c.shape[1],
+                final_counts_window=[window[0]['time'],window[-1]['time']])
+COUNT_COLUMNS=['simulation','concentration','seed','n_states','window_start','window_end','final_mean_live_cells','final_mean_d_min']+\
+    [f'count_{k}_{v}' for k in range(1,26) for v in ('mean','sd')]
+def counts_row(name,concentration,seed,states,monitor,cfg=CRITERION):
+    """Fila del resumen de conteos por columna para el ABC (vacía si no hay una ventana completa)."""
+    row=dict(simulation=name,concentration=concentration,seed=seed,n_states=len(states))
+    if len(states)<cfg['window']:return row
+    s=counts_summary(states,cfg);last=monitor.evaluations[-1]
+    row.update(window_start=s['final_counts_window'][0],window_end=s['final_counts_window'][1],final_mean_live_cells=last['live']['mean'],final_mean_d_min=last['d_min']['mean'])
+    for k,(m,sd) in enumerate(zip(s['final_counts_mean'][:25],s['final_counts_sd'][:25]),1):row[f'count_{k}_mean']=m;row[f'count_{k}_sd']=sd
+    return row
 def write_series(states,path,cfg=CRITERION):
-    """Serie por estado, con las columnas de los serie_*.csv de Rafa que hacen falta (más d_min_plane)."""
+    """Serie por estado: las columnas de los serie_*.csv de Rafa que hacen falta (perfil normalizado bin_k), más
+    d_min_plane y el conteo de células vivas por columna (count_k)."""
     path.parent.mkdir(parents=True,exist_ok=True)
     with path.open('w',newline='') as f:
-        w=csv.writer(f,lineterminator='\n');w.writerow(['time','live_cells','d_min','d_min_censored','d_min_plane']+[f'bin_{k}' for k in range(1,cfg['n_bins']+1)])
+        w=csv.writer(f,lineterminator='\n')
+        w.writerow(['time','live_cells','d_min','d_min_censored','d_min_plane']+[f'bin_{k}' for k in range(1,cfg['n_bins']+1)]+[f'count_{k}' for k in range(1,cfg['n_bins']+1)])
         for s in states:w.writerow([s['time'],s['live'],'' if not math.isfinite(s['d_min']) else s['d_min'],not math.isfinite(s['d_min']),
-                                    '' if not math.isfinite(s['d_min_plane']) else s['d_min_plane']]+s['profile'])
+                                    '' if not math.isfinite(s['d_min_plane']) else s['d_min_plane']]+s['profile']+s['counts'])
 def main():
     p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('runs',nargs='+',help='run folders (with output/) or output folders')
     p.add_argument('--csv',help='write the table here instead of standard output')
-    p.add_argument('--series-dir',help='also write the per-state series (time, live cells, d_min, profile) as serie_<run>.csv here')
+    p.add_argument('--series-dir',help='also write the per-state series (time, live cells, d_min, profile, counts) as serie_<run>.csv here')
+    p.add_argument('--counts-csv',help='also write the ABC summary: live cells per x column (40 micron bins), mean and sd over the last window')
     for key,value in CRITERION.items():p.add_argument('--'+key.replace('_','-'),type=type(value),default=value,help=f'default {value}')
     a=p.parse_args();cfg={k:getattr(a,k) for k in CRITERION}
-    rows=[]
+    rows=[];counts=[]
     for run in a.runs:
         states,info=load_run(run,cfg);monitor,sustained=analyze(states,cfg,info['drug_time'])
         for w in front_warnings(dict(monitor.summary(),reached=sustained is not None,
@@ -254,8 +279,13 @@ def main():
             print(f'WARNING {info["name"]}: {w}',file=sys.stderr)
         rows.append(rafa_row(info['name'],info['concentration'],info['seed'],states,monitor,sustained,cfg))
         if a.series_dir:write_series(states,Path(a.series_dir)/f'serie_{info["name"]}.csv',cfg)
+        counts.append(counts_row(info['name'],info['concentration'],info['seed'],states,monitor,cfg))
     out=open(a.csv,'w',newline='') if a.csv else sys.stdout
     writer=csv.DictWriter(out,fieldnames=RAFA_COLUMNS,lineterminator='\n');writer.writeheader()
     for row in rows:writer.writerow({k:('' if row.get(k) is None else row.get(k)) for k in RAFA_COLUMNS})
     if a.csv:out.close()
+    if a.counts_csv:
+        with open(a.counts_csv,'w',newline='') as fh:
+            w=csv.DictWriter(fh,fieldnames=COUNT_COLUMNS,lineterminator='\n');w.writeheader()
+            for row in counts:w.writerow({k:('' if row.get(k) is None else row.get(k)) for k in COUNT_COLUMNS})
 if __name__=='__main__':main()
