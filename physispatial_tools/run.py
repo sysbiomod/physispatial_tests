@@ -194,6 +194,11 @@ def prepare(geometry,population,diffusion=None,concentration=None,seed=None,thre
         if geometry!='prism':raise ValueError('--yz-margin applies only to the prism')
         if not math.isfinite(yz_margin) or abs(yz_margin/20-round(yz_margin/20))>1e-9 or not 0<=yz_margin<=200:raise ValueError('--yz-margin must be a multiple of 20 micron between 0 and 200')
         yz_margin=float(round(yz_margin))
+        if source_footprint=='original':
+            # Las fuentes originales estaban centradas en el dominio original, no en el tubo: al centrar el dominio en el tubo
+            # quedan descentradas y el frente se inclina al revés (unos 3,7 µm entre mitades).
+            print('WARNING: --yz-margin with --source-footprint original tilts the front the other way (the original sources were centred '
+                  'on the original domain, not on the tube); use --source-footprint tube',file=sys.stderr)
     if diffusion is not None and (not math.isfinite(diffusion) or diffusion<=0):raise ValueError('D must be finite and >0')
     if concentration is not None and (not math.isfinite(concentration) or concentration<0):raise ValueError('C must be finite and >=0')
     if seed is not None and not 0<=seed<2**31:raise ValueError('Seed must be0..2^31−1')
