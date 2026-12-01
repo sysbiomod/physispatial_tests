@@ -5,7 +5,6 @@ Pruebas unitarias de **PhysiSpatial** sobre PhysiBoSS para las tres geometrías 
 Este repositorio contiene la distribución completa que preparó Alejandro Madrid (octubre de 2026): PhysiBoSS **v2.2.3** (PhysiCell 1.14.0, commit upstream `514efcfce9d0`), la librería MaBoSS 2.5.6 en código fuente (se compila sin conexión a internet) y los tres proyectos recuperados de los experimentos originales de MN5. Está pensado para que **Rafa** (TFM) y **Jorge** (doctorado) lo clonen, compilen y ejecuten sin tocar C++.
 
 - Documentación técnica original de Alejandro (en inglés): [PHYSISPATIAL_README.md](PHYSISPATIAL_README.md)
-- Qué se validó y qué no: [VALIDATION_REPORT.md](VALIDATION_REPORT.md)
 - Procedencia exacta de cada fichero: [CODE_PROVENANCE.md](CODE_PROVENANCE.md)
 - README de cada proyecto: [prisma](sample_projects_intracellular/boolean/physispatial_prism/README.md), [cilindro](sample_projects_intracellular/boolean/physispatial_cylinder/README.md), [esfera](sample_projects_intracellular/boolean/physispatial_sphere/README.md)
 
@@ -235,13 +234,15 @@ Al analizar, **excluye la fila `total_attack_time`** de las matrices de células
 
 Misma receta que en el portátil, cargando antes el módulo de GCC (≥ 11) y comprobando flex y bison (`bash physispatial_tools/check_environment.sh`); como MaBoSS va incluido, no hace falta salida a internet desde el clúster. Hay una plantilla de array de SLURM para barridos preparados con `sweep.py`: [physispatial_tools/slurm_array.sbatch](physispatial_tools/slurm_array.sbatch). Se escribió para MN5: ajusta `--mem` según la tabla de arriba (la esfera necesita ≥ 48 GB) y pasa partición y cuenta de Garnatxa en la línea de `sbatch`. Los nombres de módulos y colas los confirma Jorge (protocolo técnico, sección 6).
 
+Memoria orientativa medida en el prisma: unos 0,75 MB por célula (4,4 GB con 5.915 células, 2,1 GB con 2.800).
+
 ## 7. Comprobaciones automáticas
 
 ```bash
 python3 -B physispatial_tools/validate_integration.py   # 17 comprobaciones estáticas y de interfaz
 python3 -B physispatial_tools/test_sweeps.py            # 4 comprobaciones de barridos
 python3 -B physispatial_tools/test_tfm_options.py       # 37 comprobaciones de las opciones del TFM
-python3 -B physispatial_tools/test_steady_state.py      # 20 comprobaciones del criterio de estacionario (necesita NumPy y SciPy)
+python3 -B physispatial_tools/test_steady_state.py      # 19 comprobaciones del criterio de estacionario (necesita NumPy y SciPy)
 ```
 
 GitHub Actions ([.github/workflows/physispatial.yml](.github/workflows/physispatial.yml)) compila las tres geometrías, pasa estas comprobaciones y hace el smoke run del prisma en cada push a `main` y en cada pull request. Cilindro y esfera no caben en la memoria de un runner estándar.

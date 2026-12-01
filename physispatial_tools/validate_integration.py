@@ -54,6 +54,7 @@ def main():
             cfg=next((ROOT/'sample_projects_intracellular/boolean'/('physispatial_'+geometry)/'config'/pop).glob('*norm_0.cfg'))
             assert profiles[geometry+'/'+pop]['boolean_files'][cfg.name]==sha(cfg)
     check('BM_identity_is_original_CFG_not_celltype0_filename',True)
-    (ROOT/'physispatial_validation/static_and_interface_checks.json').write_text(json.dumps(dict(success=True,n_checks=len(tests),checks=tests),indent=2))
+    out=ROOT/'physispatial_work/validation';out.mkdir(parents=True,exist_ok=True)
+    (out/'static_and_interface_checks.json').write_text(json.dumps(dict(success=True,n_checks=len(tests),checks=tests),indent=2))
     print(len(tests),'integration/interface checks PASS')
 if __name__=='__main__':main()

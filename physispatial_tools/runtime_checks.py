@@ -3,7 +3,8 @@ import json,os,shutil,subprocess,time
 from pathlib import Path
 from run import ROOT,build,prepare,execute,sha
 def main():
-    validation=ROOT/'physispatial_validation';work=ROOT/'physispatial_work/validation'
+    validation=ROOT/'physispatial_work/validation_results';work=ROOT/'physispatial_work/validation'
+    validation.mkdir(parents=True,exist_ok=True)
     if work.exists():
         assert len(json.loads((validation/'source_probe_results.json').read_text()))==18
         assert len(json.loads((validation/'build_results.json').read_text()))==3
