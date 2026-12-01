@@ -6,7 +6,7 @@ import csv,json,subprocess,sys,tempfile
 from pathlib import Path
 import numpy as np
 from scipy.io import savemat
-from steady_state import CRITERION,RAFA_COLUMNS,Monitor,analyze,band_entry,evaluate_window,load_run,profile_counts,source_positions,summarize_cells
+from steady_state import CRITERION,SUMMARY_COLUMNS,Monitor,analyze,band_entry,evaluate_window,load_run,profile_counts,source_positions,summarize_cells
 from run import ROOT,prepare
 PROFILE=[0.0]*12+[0.3,0.7,0.85,0.9]+[0.95]*8+[1.0]
 def series(live,d_min=None,profile=None,dt=100.0):
@@ -64,7 +64,7 @@ def main():
     # Las ventanas que empiezan antes de encender el fármaco no cuentan.
     m,reached,_=feed(flat,drug_time=1000)
     check('windows_before_drug_activation_are_not_eligible',reached==4800 and m.first_ss_time==3900)
-    # d_min de Rafa: por vóxel fuente, media de la distancia 3D de sus 20 células vivas más cercanas; la menor de esas medias.
+    # d_min: por vóxel fuente, media de la distancia 3D de sus 20 células vivas más cercanas; la menor de esas medias.
     x=np.array([500.0-10*i for i in range(30)]+[505.0]*5);dead=np.array([0]*30+[1]*5)
     pos=np.c_[x,rng.uniform(-70,110,35),rng.uniform(-70,110,35)];sources=np.array([[510.0,y,z] for y in (-50,10,70) for z in (-50,10,70)])
     s=summarize_cells(pos,dead,sources);live=pos[dead==0]
@@ -73,7 +73,7 @@ def main():
           and abs(s['d_min_plane']-np.mean(10+10*np.arange(20)))<1e-9 and s['d_min']>=s['d_min_plane'])
     check('d_min_uses_all_live_cells_when_fewer_than_20_and_nan_without_live',abs(summarize_cells(pos[:5],np.zeros(5),sources)['d_min']
           -min(np.linalg.norm(pos[:5]-src,axis=1).mean() for src in sources))<1e-9 and np.isnan(summarize_cells(pos[:3],np.ones(3),sources)['d_min']))
-    # Perfil de Rafa: intervalos (0,40], ..., (960,1000] con el 0 en el primero; más allá de 1.000 µm no cuenta.
+    # Perfil de supervivencia: intervalos (0,40], ..., (960,1000] con el 0 en el primero; más allá de 1.000 µm no cuenta.
     counts=profile_counts([0,40,40.001,80,999.9,1000,1000.001,1500])
     check('profile_bins_closed_on_the_right_and_beyond_1000_dropped',list(counts[:3])==[2,2,0] and counts[24]==2 and counts.sum()==6)
     # ddof=1 y perfil vacío: sin células vivas en algún estado de la ventana, el perfil no es estacionario.
@@ -100,11 +100,11 @@ def main():
         (live/'output00000002.xml').write_text(text);fake_state(live,3,300.0,x[:30],np.zeros(30))
         stop=mon.poll()
         check('monitor_waits_for_complete_states_and_stops_after_sustained_windows',not first and n_first==2 and stop and len(mon.states)==4 and mon.streak_start==200)
-        # Modo fuera de línea: mismas columnas que resultados_ss.csv de Rafa.
+        # Modo fuera de línea: mismas columnas que resultados_ss.csv del análisis de referencia.
         table=Path(temp)/'ss.csv'
         result=subprocess.run([sys.executable,'-B',str(Path(__file__).with_name('steady_state.py')),str(out.parent),'--csv',str(table)],capture_output=True,text=True)
         rows=list(csv.DictReader(table.open()))
-        check('offline_csv_has_rafa_columns',result.returncode==0 and list(rows[0])==RAFA_COLUMNS and rows[0]['ss_final']=='True'
+        check('offline_csv_has_reference_columns',result.returncode==0 and list(rows[0])==SUMMARY_COLUMNS and rows[0]['ss_final']=='True'
               and rows[0]['sustained_ss_time']=='2900.0' and rows[0]['n_states']=='40' and 'less than 20 micron' in result.stderr)
         # Conteo por columna para el ABC: 30 células a 10 µm unas de otras -> 3, 4, 4, 4, 4, 4, 4, 3 por intervalo de 40 µm.
         counts=Path(temp)/'counts.csv'

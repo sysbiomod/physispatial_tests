@@ -1,12 +1,12 @@
 """Steady state of a prism run: per-state summaries and the agreed stationarity criterion.
 
 Offline:  python3 physispatial_tools/steady_state.py <run_folder> [<run_folder> ...] [--csv out.csv]
-writes one row per run with the same columns as Rafa's resultados_ss.csv.
+writes one row per run with the same columns as the reference analysis (resultados_ss.csv).
 run.py --stop-at-ss uses the same functions, through Monitor, while the simulation runs.
 Needs numpy and scipy (scipy.io.loadmat); it does not use pcdl."""
-# Resumen en español (tarea 2 del traspaso sobre el coste de las simulaciones).
-# Definiciones de Rafa Casajus (abc_physiboss/summaries.py y stationary_state/scripts/analizar_ss.py,
-# versión del 1-12-2026), con las que calculó resultados_ss.csv. Implementación propia, sin pandas ni pcdl.
+# Resumen en español.
+# Definiciones del análisis de referencia (scripts summaries.py y analizar_ss.py, versión del 1-12-2026),
+# con las que se calculó resultados_ss.csv. Implementación propia, sin pandas ni pcdl.
 # - Se leen los estados guardados outputNNNNNNNN.xml (no initial.xml ni final.xml) con su _cells.mat,
 #   usando las etiquetas de columnas del propio XML.
 # - Células vivas: dead == 0.
@@ -26,9 +26,9 @@ Needs numpy and scipy (scipy.io.loadmat); it does not use pcdl."""
 #   de la racha que llega hasta el último estado.
 # - Para el ABC (decidido el 1-12-2026) se usa el conteo de células vivas por columna de x, sin normalizar
 #   (counts_summary): el perfil normalizado depende del intervalo del fondo, que está un 5 a 10 % por encima de sus
-#   vecinos y cambia con el prisma recortado o el tejido compactado. El perfil de Rafa sigue en el criterio.
+#   vecinos y cambia con el prisma recortado o el tejido compactado. El perfil normalizado sigue en el criterio.
 # - Una diferencia a propósito: el fichero de fuentes se lee como lo lee custom.cpp (siempre se salta la
-#   primera línea). Con las fuentes tube, que llevan cabecera, es lo mismo que hace Rafa; así también
+#   primera línea). Con las fuentes tube, que llevan cabecera, es lo mismo que hace el análisis de referencia; así también
 #   funciona con las fuentes originales, que no la llevan.
 import argparse,csv,json,math,re,sys
 from pathlib import Path
@@ -38,7 +38,7 @@ from scipy.io import loadmat
 from scipy.spatial import cKDTree
 CRITERION=dict(window=30,sustained=10,relative_threshold_pct=5.0,profile_threshold_abs=0.05,
                n_nearest=20,bin_width_um=40.0,n_bins=25,source_x=510.0,ddof=1,d_min_threshold_pct=5.0)
-BAND_UM=10.0 # banda de analizar_reduccion_tiempo.py de Rafa: d_min a menos de 10 µm de su valor final
+BAND_UM=10.0 # banda de analizar_reduccion_tiempo.py (análisis de referencia): d_min a menos de 10 µm de su valor final
 STATE_FILE=re.compile(r'output(\d{8})\.xml')
 FRONT_MOVE_WARNING_UM=20.0 # aviso si el frente estacionario queda a menos de esto de donde empezó el tejido
 def output_states(output_dir):
@@ -96,7 +96,7 @@ def trend(t,y,ddof=1):
     b=float(np.polyfit(t-t[0],y,1)[0]) if len(t)>1 and np.ptp(t)>0 else 0.0
     return float(y.mean()),float(y.std(ddof=ddof)),b*float(t[-1]-t[0])
 def band_entry(times,d_min,reference,tolerance=BAND_UM):
-    """Como analizar_reduccion_tiempo.py de Rafa: primera vez que d_min entra en la banda reference ± tolerance
+    """Como analizar_reduccion_tiempo.py del análisis de referencia: primera vez que d_min entra en la banda reference ± tolerance
     y momento desde el que ya no sale (el estado siguiente a la última salida). NaN si no entra o si sale al final."""
     t=np.round(np.asarray(times,float),2);d=np.asarray(d_min,float)
     inside=np.isfinite(d)&(np.abs(d-reference)<tolerance);ins=np.flatnonzero(inside);out=np.flatnonzero(~inside)
@@ -121,7 +121,7 @@ def evaluate_window(states,cfg=CRITERION):
     for k in range(cfg['n_bins']):
         mean,sd,change=trend(t,[s['profile'][k] for s in states],cfg['ddof'])
         bins.append(dict(mean=mean,sd=sd,change=change,ss=bool(sd<absolute and abs(change)<absolute)))
-    # Como Rafa: el perfil sólo cuenta como estacionario si hay células vivas en todos los estados de la ventana.
+    # Como en el análisis de referencia: el perfil sólo cuenta como estacionario si hay células vivas en todos los estados de la ventana.
     out.update(bins=bins,profile_ss=all(b['ss'] for b in bins) and min(s['live'] for s in states)>0,
                profile_sd=max(b['sd'] for b in bins),profile_change=max(abs(b['change']) for b in bins))
     out['ss']=out['live']['ss'] and out['d_min']['ss'] and out['profile_ss']
@@ -191,14 +191,14 @@ def analyze(states,cfg=CRITERION,drug_time=0.0):
         while i>0 and m.evaluations[i-1]['ss']:i-=1
         sustained=m.evaluations[i]['end']
     return m,sustained
-RAFA_COLUMNS=(['simulation','concentration','seed','n_states','n_bins','bin_width_um','relative_threshold_pct','profile_threshold_abs',
+SUMMARY_COLUMNS=(['simulation','concentration','seed','n_states','n_bins','bin_width_um','relative_threshold_pct','profile_threshold_abs',
   'final_time','initial_live_cells','final_live_cells','minimum_live_cells','net_change_pct','final_window_start','final_mean_live_cells',
   'final_cv_pct','final_d_min','final_mean_d_min','final_profile_sd','final_profile_change','final_live_cells_mean','final_live_cells_cv',
   'final_live_cells_change','final_live_cells_ss','final_d_min_mean','final_d_min_cv','final_d_min_change','final_d_min_ss']
   +[f'final_bin_{k}_{v}' for k in range(1,26) for v in ('mean','sd','change','ss')]
   +['final_profile_ss','first_ss_time','sustained_ss_time','ss_final','extinction_final'])
-def rafa_row(name,concentration,seed,states,monitor,sustained,cfg=CRITERION):
-    """Fila con las columnas de resultados_ss.csv de Rafa (las ventanas que faltan quedan vacías)."""
+def summary_row(name,concentration,seed,states,monitor,sustained,cfg=CRITERION):
+    """Fila con las columnas de resultados_ss.csv del análisis de referencia (las ventanas que faltan quedan vacías)."""
     live=[s['live'] for s in states];last=monitor.evaluations[-1] if monitor.evaluations else None
     row=dict(simulation=name,concentration=concentration,seed=seed,n_states=len(states),n_bins=cfg['n_bins'],bin_width_um=cfg['bin_width_um'],
              relative_threshold_pct=cfg['relative_threshold_pct'],profile_threshold_abs=cfg['profile_threshold_abs'],final_time=states[-1]['time'],
@@ -238,9 +238,9 @@ def load_run(path,cfg=CRITERION):
                        seed=manifest.get('seed',param('random_seed',int)),drug_time=drug if drug is not None else 0.0)
 def counts_summary(states,cfg=CRITERION):
     """Resumen para el ABC (decidido el 1-12-2026): células vivas por columna de x (los mismos intervalos de 40 µm
-    que el perfil, sin normalizar), media y desviación típica en la última ventana. A diferencia del perfil de Rafa,
+    que el perfil, sin normalizar), media y desviación típica en la última ventana. A diferencia del perfil normalizado,
     no depende del intervalo más poblado, así que se puede comparar entre configuraciones (prisma recortado, tejido
-    compactado). El perfil de Rafa se sigue usando para el criterio de estacionario."""
+    compactado). El perfil normalizado se sigue usando para el criterio de estacionario."""
     window=states[-cfg['window']:];c=np.array([s['counts'] for s in window],float)
     return dict(final_counts_mean=c.mean(axis=0).tolist(),final_counts_sd=c.std(axis=0,ddof=cfg['ddof']).tolist() if len(c)>1 else [0.0]*c.shape[1],
                 final_counts_window=[window[0]['time'],window[-1]['time']])
@@ -255,7 +255,7 @@ def counts_row(name,concentration,seed,states,monitor,cfg=CRITERION):
     for k,(m,sd) in enumerate(zip(s['final_counts_mean'][:25],s['final_counts_sd'][:25]),1):row[f'count_{k}_mean']=m;row[f'count_{k}_sd']=sd
     return row
 def write_series(states,path,cfg=CRITERION):
-    """Serie por estado: las columnas de los serie_*.csv de Rafa que hacen falta (perfil normalizado bin_k), más
+    """Serie por estado: las columnas de los serie_*.csv del análisis de referencia que hacen falta (perfil normalizado bin_k), más
     d_min_plane y el conteo de células vivas por columna (count_k)."""
     path.parent.mkdir(parents=True,exist_ok=True)
     with path.open('w',newline='') as f:
@@ -277,12 +277,12 @@ def main():
         for w in front_warnings(dict(monitor.summary(),reached=sustained is not None,
                                      final_d_min_mean=monitor.evaluations[-1]['d_min']['mean'] if monitor.evaluations else None)):
             print(f'WARNING {info["name"]}: {w}',file=sys.stderr)
-        rows.append(rafa_row(info['name'],info['concentration'],info['seed'],states,monitor,sustained,cfg))
+        rows.append(summary_row(info['name'],info['concentration'],info['seed'],states,monitor,sustained,cfg))
         if a.series_dir:write_series(states,Path(a.series_dir)/f'serie_{info["name"]}.csv',cfg)
         counts.append(counts_row(info['name'],info['concentration'],info['seed'],states,monitor,cfg))
     out=open(a.csv,'w',newline='') if a.csv else sys.stdout
-    writer=csv.DictWriter(out,fieldnames=RAFA_COLUMNS,lineterminator='\n');writer.writeheader()
-    for row in rows:writer.writerow({k:('' if row.get(k) is None else row.get(k)) for k in RAFA_COLUMNS})
+    writer=csv.DictWriter(out,fieldnames=SUMMARY_COLUMNS,lineterminator='\n');writer.writeheader()
+    for row in rows:writer.writerow({k:('' if row.get(k) is None else row.get(k)) for k in SUMMARY_COLUMNS})
     if a.csv:out.close()
     if a.counts_csv:
         with open(a.counts_csv,'w',newline='') as fh:

@@ -1,6 +1,6 @@
 """Prepare isolated runs or execute them; never silently overwrite outputs.
 
-TFM options (branch tfm_rafa): --max-time (any horizon), --drug-time (minute at which
+TFM options: --max-time (any horizon), --drug-time (minute at which
 the drug sources switch on, XML user_parameters/time_remove_o2), --initial-tissue and
 --fill-fraction (prism: full cross-section block from the end cap), --source-footprint
 (prism: source plate aligned with the tube interior) and --cells-file (own x,y,z,type CSV).
@@ -35,7 +35,7 @@ MIN_FRONT_DISTANCE=20 # µm: el frente no pasa de x=490, la última rodaja inter
 COMPACT_JITTER=1.0 # µm: perturbación uniforme de cada coordenada en compact, con la semilla de la ejecución
 COMPACT_SPACING=(12.0,40.0) # µm: paso de rejilla admitido en compact (diámetro de una célula: unos 16,8 µm)
 VOXELS_BEHIND_CAP=1 # al recortar, el dominio empieza un vóxel por detrás de la tapa nueva
-DEFAULT_C_STAR=1.546e-8;DEFAULT_FRONT_MARGIN=50.0 # ley del frente de Rafa (configuración de referencia)
+DEFAULT_C_STAR=1.546e-8;DEFAULT_FRONT_MARGIN=50.0 # ley del frente ajustada con la configuración de referencia
 CELLS_FROM_CSV=['prism','cylinder'] # the sphere generates its positions from tumor_radius
 SOURCE_FOOTPRINTS=['original','tube']
 def prism_tissue_rows(fill_fraction):
@@ -147,7 +147,7 @@ def prepare(geometry,population,diffusion=None,concentration=None,seed=None,thre
             cell_spacing=None,tissue_front_distance=None,tissue_front_from_law=False,c_star=None,front_margin=None,
             prism_length=None,tissue_depth=None,no_svg=False,stop_at_ss=False,ss_window=None,ss_sustained=None,decay_rate=None,yz_margin=None):
     if geometry not in GEOMETRIES or population not in POPULATIONS:raise ValueError('Invalid geometry/population')
-    # decay_rate: alias de decay, el nombre que usa abc_physiboss/simulate.py de Rafa.
+    # decay_rate: alias de decay, el nombre que usan los scripts externos del ABC.
     if decay_rate is not None:
         if decay is not None and decay!=decay_rate:raise ValueError('decay and decay_rate are the same parameter; give only one')
         decay=decay_rate
@@ -416,7 +416,7 @@ def run_until_steady_state(command,run,env,log,timeout,cap,monitor,poll_seconds)
             except subprocess.TimeoutExpired:proc.kill();proc.wait()
     return proc.returncode,stopped
 def write_steady_state(run,m,monitor):
-    """Resumen del estacionario en el manifest, en steady_state.json y en steady_state.csv (columnas de Rafa)."""
+    """Resumen del estacionario en el manifest, en steady_state.json y en steady_state.csv (columnas del análisis de referencia)."""
     import steady_state
     summary=monitor.summary();m['steady_state']=summary
     # El monitor mira cada pocos segundos: con guardados muy seguidos puede haber estados posteriores al de la parada.
@@ -425,11 +425,11 @@ def write_steady_state(run,m,monitor):
     (run/'steady_state.json').write_text(json.dumps(summary,indent=2))
     if monitor.states:
         last=monitor.evaluations[-1] if monitor.evaluations else None
-        row=steady_state.rafa_row(run.name,m['concentration'],m['seed'],monitor.states,monitor,monitor.streak_start if last and last['ss'] else None,monitor.cfg)
+        row=steady_state.summary_row(run.name,m['concentration'],m['seed'],monitor.states,monitor,monitor.streak_start if last and last['ss'] else None,monitor.cfg)
         with (run/'steady_state.csv').open('w',newline='') as f:
-            writer=csv.DictWriter(f,fieldnames=steady_state.RAFA_COLUMNS,lineterminator='\n');writer.writeheader()
-            writer.writerow({k:('' if row.get(k) is None else row.get(k)) for k in steady_state.RAFA_COLUMNS})
-        # Resumen para el ABC: células vivas por columna de x en la última ventana (el perfil de Rafa queda para el criterio).
+            writer=csv.DictWriter(f,fieldnames=steady_state.SUMMARY_COLUMNS,lineterminator='\n');writer.writeheader()
+            writer.writerow({k:('' if row.get(k) is None else row.get(k)) for k in steady_state.SUMMARY_COLUMNS})
+        # Resumen para el ABC: células vivas por columna de x en la última ventana (el perfil normalizado queda para el criterio).
         row=steady_state.counts_row(run.name,m['concentration'],m['seed'],monitor.states,monitor,monitor.cfg)
         with (run/'steady_state_counts.csv').open('w',newline='') as f:
             writer=csv.DictWriter(f,fieldnames=steady_state.COUNT_COLUMNS,lineterminator='\n');writer.writeheader()

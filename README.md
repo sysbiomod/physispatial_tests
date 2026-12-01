@@ -2,15 +2,15 @@
 
 Pruebas unitarias de **PhysiSpatial** sobre PhysiBoSS para las tres geometrías idealizadas de la tarea 2.2 de SPIRE: **prisma**, **cilindro** y **esfera**.
 
-Este repositorio contiene la distribución completa que preparó Alejandro Madrid (octubre de 2026): PhysiBoSS **v2.2.3** (PhysiCell 1.14.0, commit upstream `514efcfce9d0`), la librería MaBoSS 2.5.6 en código fuente (se compila sin conexión a internet) y los tres proyectos recuperados de los experimentos originales de MN5. Está pensado para que **Rafa** (TFM) y **Jorge** (doctorado) lo clonen, compilen y ejecuten sin tocar C++.
+Este repositorio contiene la distribución completa preparada por Alejandro Madrid (octubre de 2026): PhysiBoSS **v2.2.3** (PhysiCell 1.14.0, commit upstream `514efcfce9d0`), la librería MaBoSS 2.5.6 en código fuente (se compila sin conexión a internet) y los tres proyectos recuperados de los experimentos originales de MN5. Está pensado para clonarlo, compilarlo y ejecutarlo sin tocar C++.
 
-- Documentación técnica original de Alejandro (en inglés): [PHYSISPATIAL_README.md](PHYSISPATIAL_README.md)
+- Documentación técnica original de la distribución (en inglés): [PHYSISPATIAL_README.md](PHYSISPATIAL_README.md)
 - Procedencia exacta de cada fichero: [CODE_PROVENANCE.md](CODE_PROVENANCE.md)
 - README de cada proyecto: [prisma](sample_projects_intracellular/boolean/physispatial_prism/README.md), [cilindro](sample_projects_intracellular/boolean/physispatial_cylinder/README.md), [esfera](sample_projects_intracellular/boolean/physispatial_sphere/README.md)
 
 ## Estado comprobado (29-10-2026)
 
-Comprobado desde una copia limpia del ZIP de Alejandro en Ubuntu 24.04 (WSL2), GCC 13.3, GNU Make 4.3, flex 2.6.4, bison 3.8.2, Python 3.12, 24 CPU y 62 GB de RAM.
+Comprobado desde una copia limpia de la distribución en Ubuntu 24.04 (WSL2), GCC 13.3, GNU Make 4.3, flex 2.6.4, bison 3.8.2, Python 3.12, 24 CPU y 62 GB de RAM.
 
 | Prueba | Prisma | Cilindro | Esfera |
 | --- | --- | --- | --- |
@@ -20,9 +20,9 @@ Comprobado desde una copia limpia del ZIP de Alejandro en Ubuntu 24.04 (WSL2), G
 | Memoria máxima (RSS) | ~1 GB | ~8,3 GB | ~39 GB (BM0), ~25 GB (BM1/BM2) |
 | Tiempo de pared del smoke (8 hilos) | ~8 s | ~1 min | ~5 min (BM0), ~3 min (BM1) |
 
-Además pasan las comprobaciones de Alejandro: `validate_integration.py` (17 comprobaciones) y `test_sweeps.py` (4 comprobaciones).
+Además pasan las comprobaciones de la distribución: `validate_integration.py` (17 comprobaciones) y `test_sweeps.py` (4 comprobaciones).
 
-Novedad respecto al informe de Alejandro: los smoke runs completos de **cilindro y esfera** no se habían podido ejecutar por falta de memoria; aquí terminan bien (estado `FINISHED`). Lo que tarda y lo que ocupa memoria es la **inicialización** (crear las células y sus redes booleanas MaBoSS), no los minutos simulados.
+Novedad respecto al informe de validación original: los smoke runs completos de **cilindro y esfera** no se habían podido ejecutar por falta de memoria; aquí terminan bien (estado `FINISHED`). Lo que tarda y lo que ocupa memoria es la **inicialización** (crear las células y sus redes booleanas MaBoSS), no los minutos simulados.
 
 > **Ojo con la memoria.** El prisma corre en cualquier portátil. El cilindro necesita ~8 GB libres dentro de WSL. La esfera necesita ~40 GB y **debe ejecutarse en Garnatxa**, no en el portátil.
 
@@ -113,7 +113,7 @@ python3 -B physispatial_tools/run.py \
 | `--apoptosis-rate` | `custom_data/apoptosis_rate` en las **tres** definiciones de célula (1/min; original 6e-6). El C++ lo lee una sola vez, de la primera célula que pasa, con una variable `static`, así que se cambian siempre las tres a la vez |
 | `--drug-half-max` | `user_parameters/drug_X_half_max` (original 1e-7) |
 | `--drug-hill` | `user_parameters/drug_X_Hill_coeff` (original 2) |
-| `--decay` (o `--decay-rate`) | `decay_rate` de `drug_A` (1/min; original 0,1). La longitud del frente es L = √(D/k). `--decay-rate` y `prepare(decay_rate=...)` son alias con el nombre que usa `abc_physiboss/simulate.py` de Rafa |
+| `--decay` (o `--decay-rate`) | `decay_rate` de `drug_A` (1/min; original 0,1). La longitud del frente es L = √(D/k). `--decay-rate` y `prepare(decay_rate=...)` son alias con el nombre que usan los scripts externos del ABC |
 | `--save-interval` | `save/full_data/interval`: minutos entre estados guardados (`outputNNNNNNNN.xml` y sus `.mat`; original 1.000) |
 | `--no-svg` | `save/SVG/enable` a `false`, sólo para que el XML sea coherente. **No cambia el coste:** el `main.cpp` del prisma nunca guarda SVG durante la simulación (el bloque de SVG no se ejecuta nunca) y siempre escribe `initial.svg`, `legend.svg` y `final.svg` |
 | `--initial-tissue compact` | sólo prisma: tejido compactado desde la tapa hasta el frente (ver más abajo) |
@@ -137,13 +137,13 @@ python3 -B physispatial_tools/run.py --geometry prism --population BM0 \
 
 Barridos de D × C × población × semilla (prepara, no ejecuta): `physispatial_tools/sweep.py`; ver [PHYSISPATIAL_README.md](PHYSISPATIAL_README.md#dc-parameter-sweeps).
 
-> **Nota para Rafa.** Si editaste a mano `apoptosis_rate` o el intervalo de guardado en los XML de `config/BM*`, restaura los originales antes de actualizar la rama:
+> **Nota.** Si se editaron a mano `apoptosis_rate` o el intervalo de guardado en los XML de `config/BM*`, hay que restaurar los originales antes de actualizar la rama:
 >
 > ```bash
 > git restore sample_projects_intracellular/boolean/physispatial_prism/config
 > ```
 >
-> y a partir de entonces usa las opciones (`--apoptosis-rate 6e-5 --save-interval 100` en la configuración de referencia). Con los XML editados, `validate_integration.py` falla y los `run_manifest.json` no registran esos cambios, porque `run.py` compara con el XML que lee. Los valores que usaste en ejecuciones antiguas están en el `config/run.xml` de cada carpeta de ejecución.
+> y a partir de entonces usar las opciones (`--apoptosis-rate 6e-5 --save-interval 100` en la configuración de referencia). Con los XML editados, `validate_integration.py` falla y los `run_manifest.json` no registran esos cambios, porque `run.py` compara con el XML que lee. Los valores usados en ejecuciones antiguas están en el `config/run.xml` de cada carpeta de ejecución.
 
 ### Tejido compactado (`--initial-tissue compact`)
 
@@ -179,13 +179,13 @@ El dominio original va de -180 a 180 µm en y, z, pero el tubo (paredes de ECM e
 
 `--yz-margin 60` mueve el dominio a [-160, 200] µm en y, z, con el mismo tamaño, y deja 60 µm a cada lado. Como en el recorte, los centros de vóxel no se mueven en µm: los índices j, k de los ficheros de ECM y de fuentes bajan en 1 y `run.py` los regenera dentro de la ejecución. Se puede combinar con `--prism-length` o `--tissue-depth`. Comprobado sin células: la diferencia de fármaco entre las mitades +y,+z y −y,−z del tubo, en el plano del frente, pasa de 2,6 a 5,0 µm equivalentes a 0,00 µm.
 
-No se usa por defecto: las ejecuciones de referencia de Rafa y la ley del frente ajustada se hicieron con el dominio original.
+No se usa por defecto: las ejecuciones de referencia existentes y la ley del frente ajustada se hicieron con el dominio original.
 
 **Oxígeno al recortar.** El oxígeno tiene condiciones de Dirichlet (38 mmHg) en todas las caras del dominio, así que al subir `x_min` esa cara queda más cerca del tejido. Las células no consumen oxígeno (no tienen `uptake_rate`; sólo hay intercambio pasivo) y las caras y,z ya están a menos de 110 µm de cualquier célula. Se comprobó con dos ejecuciones de 20 min con el mismo tejido (frente a 490 µm, 200 µm de tejido), una con el prisma recortado a 700 µm y otra con el prisma entero: en el interior del tubo el oxígeno sube como mucho 0,21 mmHg (sin recorte va de 37,5 a 37,8 mmHg) y el fármaco cambia menos de 4e-5 veces C. El oxígeno sólo actúa sobre las células a través de la proliferación (proporcional a pO2 - 5 entre 5 y 160 mmHg, así que 0,21 mmHg son un 0,6 % como mucho) y de la hipoxia y la necrosis (umbrales de 15 y 5 mmHg, muy por debajo de 37 mmHg). Si el recorte mueve el frente, será por tener menos tejido detrás, no por el oxígeno; eso se comprueba en la tarea 4.
 
 ### Parar al llegar al estacionario (`--stop-at-ss`) y análisis fuera de línea
 
-`physispatial_tools/steady_state.py` lee los estados guardados (`outputNNNNNNNN.xml` y su `_cells.mat`, con las etiquetas de columnas del XML, sin pcdl; necesita NumPy y SciPy) y calcula por estado los resúmenes con **las definiciones de Rafa** (sus `abc_physiboss/summaries.py` y `stationary_state/scripts/analizar_ss.py`, con los que calculó `resultados_ss.csv`; la implementación es propia):
+`physispatial_tools/steady_state.py` lee los estados guardados (`outputNNNNNNNN.xml` y su `_cells.mat`, con las etiquetas de columnas del XML, sin pcdl; necesita NumPy y SciPy) y calcula por estado los resúmenes con **las definiciones del análisis de referencia** (los scripts `summaries.py` y `analizar_ss.py`, con los que se calculó `resultados_ss.csv`; la implementación es propia):
 
 - células vivas (`dead` = 0);
 - d_min: para cada vóxel fuente (centro 3D, sacado del fichero de fuentes y del dominio de `run.xml`), media de la distancia de sus 20 células vivas más cercanas; d_min es la menor de esas medias. Sin células vivas, d_min no se calcula. Da de 1,5 a 4 µm más que la distancia en x de las 20 células más avanzadas, que se guarda aparte como `d_min_plane`;
@@ -197,16 +197,16 @@ Criterio (el acordado), sobre la ventana de los últimos 30 estados guardados (2
 
 - células vivas y d_min: CV < 5 % y |cambio por pendiente| < 5 %, con cambio por pendiente = 100 · b · (t_final - t_inicial) / media, donde b es la pendiente de la regresión lineal frente al tiempo;
 - perfil: en cada intervalo, desviación típica < 0,05 y |b · (t_final - t_inicial)| < 0,05, y células vivas en todos los estados de la ventana;
-- desviaciones típicas con ddof = 1, como Rafa;
+- desviaciones típicas con ddof = 1, como en el análisis de referencia;
 - sólo cuentan las ventanas que empiezan con el fármaco ya encendido (`--drug-time`).
 
 Con `--stop-at-ss`, `run.py` evalúa el criterio cada vez que aparece un estado nuevo (mira cada 5 s). Cuando se cumple en `--ss-sustained` ventanas seguidas (por defecto 10, para no parar en mesetas falsas como las de C = 1,6e-5 y 2e-5 a 5.000 min), termina la simulación justo después de un estado completo. El manifest queda en `STOPPED_AT_STEADY_STATE` y se escriben `steady_state.json` y `steady_state.csv`. Si llega a `max_time` sin cumplirlo, queda en `FINISHED` con `steady_state.reached` = false. Tiempos que se guardan:
 
-- `ss_time`: final de la primera ventana de la racha que hace parar (el "tiempo hasta el estacionario"; es el `sustained_ss_time` de Rafa);
+- `ss_time`: final de la primera ventana de la racha que hace parar (el "tiempo hasta el estacionario"; es el `sustained_ss_time` del análisis de referencia);
 - `first_ss_time`: final de la primera ventana que cumple, aunque luego deje de cumplir;
 - `last_state_time`: estado en que se decide parar (`ss_time` + 9 estados con el valor por defecto). Con guardados muy seguidos la simulación puede haber escrito algún estado más antes de pararse; `states_on_disk` lo indica.
 
-La configuración del criterio se guarda en el manifest al preparar, así que una ejecución preparada con `--prepare-only` también se para sola. El análisis fuera de línea de una ejecución terminada da una fila por ejecución con las mismas columnas que `resultados_ss.csv` de Rafa:
+La configuración del criterio se guarda en el manifest al preparar, así que una ejecución preparada con `--prepare-only` también se para sola. El análisis fuera de línea de una ejecución terminada da una fila por ejecución con las mismas columnas que `resultados_ss.csv` del análisis de referencia:
 
 ```bash
 python3 -B physispatial_tools/steady_state.py physispatial_runs/<ejecución> [más carpetas] --csv resumen_ss.csv
@@ -232,7 +232,7 @@ Al analizar, **excluye la fila `total_attack_time`** de las matrices de células
 
 ## 6. Garnatxa (SLURM)
 
-Misma receta que en el portátil, cargando antes el módulo de GCC (≥ 11) y comprobando flex y bison (`bash physispatial_tools/check_environment.sh`); como MaBoSS va incluido, no hace falta salida a internet desde el clúster. Hay una plantilla de array de SLURM para barridos preparados con `sweep.py`: [physispatial_tools/slurm_array.sbatch](physispatial_tools/slurm_array.sbatch). Se escribió para MN5: ajusta `--mem` según la tabla de arriba (la esfera necesita ≥ 48 GB) y pasa partición y cuenta de Garnatxa en la línea de `sbatch`. Los nombres de módulos y colas los confirma Jorge (protocolo técnico, sección 6).
+Misma receta que en el portátil, cargando antes el módulo de GCC (≥ 11) y comprobando flex y bison (`bash physispatial_tools/check_environment.sh`); como MaBoSS va incluido, no hace falta salida a internet desde el clúster. Hay una plantilla de array de SLURM para barridos preparados con `sweep.py`: [physispatial_tools/slurm_array.sbatch](physispatial_tools/slurm_array.sbatch). Se escribió para MN5: ajusta `--mem` según la tabla de arriba (la esfera necesita ≥ 48 GB) y pasa partición y cuenta de Garnatxa en la línea de `sbatch`.
 
 Memoria orientativa medida en el prisma: unos 0,75 MB por célula (4,4 GB con 5.915 células, 2,1 GB con 2.800).
 
@@ -249,7 +249,7 @@ GitHub Actions ([.github/workflows/physispatial.yml](.github/workflows/physispat
 
 ## 8. Cosas a saber
 
-- **Rafa compila, no modifica C++.** Si hace falta un observable nuevo que no salga de las salidas, lo escribe Jorge.
+- **Las pruebas se compilan y ejecutan sin modificar C++.** Un observable nuevo que no salga de las salidas requiere cambiar `custom_modules/`.
 - No borres ni renombres ficheros de `config/BM*`: los `norm_0.cfg` tienen contenidos distintos en cada población aunque se llamen igual. La población se elige con `POPULATION=` o `--population`.
 - `make reset` vuelve al Makefile por defecto de PhysiBoSS y mantiene los tres objetivos `physispatial-*`. `make clean` borra objetos y el ejecutable.
 - `physispatial_runs/`, `physispatial_work/`, `output_*/`, los ejecutables y los ficheros que copia la carga de un proyecto (`main.cpp`, `custom_modules/`, `config/BM*`) están en `.gitignore`: no se suben al repositorio.

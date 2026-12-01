@@ -104,13 +104,13 @@ def new_options(temp,check,ecm):
           and float(tree.findtext('microenvironment_setup/variable[@name="drug_A"]/physical_parameter_set/decay_rate'))==0.2)
     check('model_parameters_in_manifest',m['apoptosis_rate']==6e-5 and m['drug_half_max']==3e-7 and m['drug_hill']==1.5
           and m['decay']==0.2 and m['save_interval']==100 and len([k for k in m['changed_XML_elements'] if k.endswith('apoptosis_rate[0]')])==3)
-    # Alias de Rafa: prepare(decay_rate=...) y --decay-rate, con las mismas palabras clave que su simulate.py.
+    # Alias para scripts externos del ABC: prepare(decay_rate=...) y --decay-rate.
     run=prepare(save_interval=100,geometry='prism',population='BM0',diffusion=1250,decay_rate=0.2,drug_half_max=2e-7,concentration=1e-6,seed=42,
-                threads=1,output_root=temp,name='rafa_keywords',max_time=100,drug_time=0,initial_tissue='full-section',fill_fraction=0.75,source_footprint='tube')
+                threads=1,output_root=temp,name='alias_keywords',max_time=100,drug_time=0,initial_tissue='full-section',fill_fraction=0.75,source_footprint='tube')
     m,tree=load(run);cli=subprocess.run([sys.executable,'-B',str(Path(__file__).with_name('run.py')),'--geometry','prism','--decay-rate','0.3',
-                                         '--output-root',temp,'--name','rafa_cli','--prepare-only','--smoke-minutes','0.02'],capture_output=True,text=True)
-    check('decay_rate_alias_for_rafa_simulate',m['decay']==0.2 and m['drug_half_max']==2e-7 and m['save_interval']==100 and cli.returncode==0
-          and json.loads((Path(temp)/'rafa_cli/run_manifest.json').read_text())['decay']==0.3)
+                                         '--output-root',temp,'--name','alias_cli','--prepare-only','--smoke-minutes','0.02'],capture_output=True,text=True)
+    check('decay_rate_alias',m['decay']==0.2 and m['drug_half_max']==2e-7 and m['save_interval']==100 and cli.returncode==0
+          and json.loads((Path(temp)/'alias_cli/run_manifest.json').read_text())['decay']==0.3)
     run=prepare('cylinder','BM0',None,None,None,1,temp,'model_cylinder',.02,apoptosis_rate=1e-5,decay=0.05)
     m,tree=load(run);check('model_parameters_other_geometries',m['apoptosis_rate']==1e-5 and m['decay']==0.05)
     # --no-svg: solo save/SVG/enable (el main.cpp del prisma no escribe SVG intermedios en ningún caso).
