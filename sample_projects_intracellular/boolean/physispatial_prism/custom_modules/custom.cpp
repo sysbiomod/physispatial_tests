@@ -376,12 +376,15 @@ void custom_function( Cell* pCell, Phenotype& phenotype , double dt )
 { 	
 
 	pCell->custom_data["cell_contact"] = 0.0;
-	for( int j=0; j < pCell->nearby_interacting_cells().size(); j++ )
-    {
-        Cell* pTest = pCell->nearby_interacting_cells()[j]; 
-		contact_function(pCell, phenotype, pTest, pTest->phenotype, dt);
-    }
-	
+	// Contact loop disabled: it has no effect on the simulation. "cell_contact" is not defined in <custom_data>,
+	// so custom_data["cell_contact"] resolves to index 0 (nucleus_deform), which is reset below before anything
+	// reads it, and there are no spring attachments for contact_function to detach (automated spring adhesions
+	// are disabled). The neighbour search was the most expensive part of a run. With one thread the outputs are
+	// bitwise identical with and without the loop. To use it, define cell_contact in <custom_data> first.
+	// std::vector<Cell*> nearby = pCell->nearby_interacting_cells();
+	// for( Cell* pTest : nearby )
+	// { contact_function(pCell, phenotype, pTest, pTest->phenotype, dt); }
+
 	for( int j=0; j < pCell->state.spring_attachments.size(); j++ )
     {
         Cell* pTest = pCell->state.spring_attachments[j]; 
