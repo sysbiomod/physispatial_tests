@@ -386,9 +386,14 @@ void custom_function( Cell* pCell, Phenotype& phenotype , double dt )
 { 	
 
 	pCell->custom_data["cell_contact"] = 0.0;
-	for( int j=0; j < pCell->nearby_interacting_cells().size(); j++ )
-    {
-        Cell* pTest = pCell->nearby_interacting_cells()[j]; 
+	// for( int j=0; j < pCell->nearby_interacting_cells().size(); j++ )
+    // {
+    //     Cell* pTest = pCell->nearby_interacting_cells()[j]; 
+	// Search the neighbours once: calling nearby_interacting_cells() in the loop condition and body
+	// repeated the full search 2k+1 times for a cell with k neighbours.
+	std::vector<Cell*> nearby = pCell->nearby_interacting_cells();
+	for( Cell* pTest : nearby )
+	{
 		contact_function(pCell, phenotype, pTest, pTest->phenotype, dt);
     }
 	
