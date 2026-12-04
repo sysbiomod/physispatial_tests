@@ -1,0 +1,11 @@
+# Validación de la compensación del sesgo de BioFVM (4-12-2026): lambda = 40 y 140 µm con s = s_ref·10^1,5 = 353,55 y
+# theta_d = 1e-7, con C y C* multiplicados por f(theta_ref)/f(theta) (1,288390 y 1,401696; ver COMP_VALIDATION en make_plans.py).
+# El resto como theta_A y theta_B (b1_A_replicas.txt y b1_B_replicas.txt), que sólo se diferencian en s: compensada, cada pareja
+# debería dar el mismo frente que sus 40 réplicas; sin compensar quedaría a -10 y -47 µm. Semillas 42 y 43, hasta 30.000 min.
+# Formato: NOMBRE opciones de run.py (batch.py añade --output-root y --name). Una simulación por línea.
+# Todas con la configuración de referencia y el dominio centrado en el tubo: --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg
+# Generado por make_plans.py: no lo edites a mano.
+comp_l40_s42 --geometry prism --population BM0 --diffusion 14142.14 --decay 8.838835 --drug-half-max 1e-07 --drug-hill 2 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.546067e-06 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 1.868164e-08 --tissue-depth 200 --max-time 30000
+comp_l40_s43 --geometry prism --population BM0 --diffusion 14142.14 --decay 8.838835 --drug-half-max 1e-07 --drug-hill 2 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.546067e-06 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 1.868164e-08 --tissue-depth 200 --max-time 30000
+comp_l140_s42 --geometry prism --population BM0 --diffusion 49497.47 --decay 2.525381 --drug-half-max 1e-07 --drug-hill 2 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.682034e-06 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 2.032458e-08 --tissue-depth 200 --max-time 30000
+comp_l140_s43 --geometry prism --population BM0 --diffusion 49497.47 --decay 2.525381 --drug-half-max 1e-07 --drug-hill 2 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.682034e-06 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 2.032458e-08 --tissue-depth 200 --max-time 30000

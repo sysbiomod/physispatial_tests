@@ -1,0 +1,9 @@
+# Esquina lejana del rango previsto de los parámetros (4-12-2026): lambda = 140 µm y theta_d = 10^-7,5 = 3,162e-8 (frente de la ley a unos 779 µm),
+# con s = s_ref = sqrt(1.250·0,1) = 11,18 (D = lambda·s, k = s/lambda), C = 1,2e-6 y el resto como el bloque B1 (configuración del ABC,
+# --c-star = 0.145·theta_d), 1 hilo, sin --stop-at-ss, hasta 30.000 min (se lee a 20.000 y a 30.000), semillas 42 y 43.
+# OPCIONAL: 260 µm de tejido detrás (el máximo que cabe: prisma de 1.000 µm), para ver si alejar la tapa cambia el frente.
+# Formato: NOMBRE opciones de run.py (batch.py añade --output-root y --name). Una simulación por línea.
+# Todas con la configuración de referencia y el dominio centrado en el tubo: --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg
+# Generado por make_plans.py: no lo edites a mano.
+corner_l140_dep260_s42 --geometry prism --population BM0 --diffusion 1565.248 --decay 0.07985957 --drug-half-max 3.162278e-08 --drug-hill 2 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 4.585303e-09 --tissue-depth 260 --max-time 30000
+corner_l140_dep260_s43 --geometry prism --population BM0 --diffusion 1565.248 --decay 0.07985957 --drug-half-max 3.162278e-08 --drug-hill 2 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 4.585303e-09 --tissue-depth 260 --max-time 30000

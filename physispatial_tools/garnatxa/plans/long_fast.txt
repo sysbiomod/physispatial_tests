@@ -1,0 +1,17 @@
+# Experimento E1 (horquilla): configuración rápida SIN --stop-at-ss hasta 30.000 min, empezando desde los dos lados del
+# frente que da la ley de run.py (L = 111,8 µm, C* = 1,546e-8). long_near: tejido compactado con el frente 50 µm más cerca
+# de la fuente que la ley (las mismas opciones que validate_fast_yz60.txt salvo --stop-at-ss). long_far: frente 50 µm más
+# lejos que la ley (--tissue-front-distance explícito, porque --front-margin no admite valores negativos). Los dos con 200 µm
+# de tejido detrás. Sirve para ver si los dos lados llegan al mismo d_min, cuánto dura el modo lento y con qué regla parar.
+# C = 5e-7 y 1,2e-6, semillas 42 y 43, 1 hilo(s).
+# Formato: NOMBRE opciones de run.py (batch.py añade --output-root y --name). Una simulación por línea.
+# Todas con la configuración de referencia y el dominio centrado en el tubo: --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg
+# Generado por make_plans.py: no lo edites a mano.
+long_near_C5e-7_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 5e-7 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --max-time 30000
+long_near_C5e-7_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 5e-7 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --max-time 30000
+long_far_C5e-7_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 5e-7 --seed 42 --threads 1 --initial-tissue compact --tissue-front-distance 438.7 --tissue-depth 200 --max-time 30000
+long_far_C5e-7_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 5e-7 --seed 43 --threads 1 --initial-tissue compact --tissue-front-distance 438.7 --tissue-depth 200 --max-time 30000
+long_near_C1.2e-6_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --max-time 30000
+long_near_C1.2e-6_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --max-time 30000
+long_far_C1.2e-6_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-distance 536.5 --tissue-depth 200 --max-time 30000
+long_far_C1.2e-6_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-distance 536.5 --tissue-depth 200 --max-time 30000

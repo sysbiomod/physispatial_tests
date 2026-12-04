@@ -1,0 +1,12 @@
+# Tarea 4.2: configuración rápida (1c + 1d + 2) con el dominio centrado, C x semillas 42 y 43, 1 hilo. Tejido
+# compactado con el frente 50 µm más cerca de la fuente que la ley y 200 µm de tejido detrás (prisma de 540, 640 y
+# 740 µm). Se para al llegar al estacionario. Se compara con las referencias de ref_yz60.txt.
+# Formato: NOMBRE opciones de run.py (batch.py añade --output-root y --name). Una simulación por línea.
+# Todas con la configuración de referencia y el dominio centrado en el tubo: --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg
+# Generado por make_plans.py: no lo edites a mano.
+fast_yz60_C5e-7_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 5e-7 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --stop-at-ss --max-time 30000
+fast_yz60_C5e-7_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 5e-7 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --stop-at-ss --max-time 30000
+fast_yz60_C1.2e-6_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --stop-at-ss --max-time 30000
+fast_yz60_C1.2e-6_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --stop-at-ss --max-time 30000
+fast_yz60_C3e-6_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 3e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --stop-at-ss --max-time 30000
+fast_yz60_C3e-6_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 3e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --stop-at-ss --max-time 30000

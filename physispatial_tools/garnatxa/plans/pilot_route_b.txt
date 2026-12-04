@@ -1,0 +1,19 @@
+# Piloto de la ruta B con el código nuevo (4-12-2026): configuración rápida, C = 1,2e-6, sin --stop-at-ss, 30.000 min para
+# leer a 20.000 (T de la ruta B) y a 30.000 min, 1 hilo, semillas 42 y 43. pilot_ref: las mismas opciones que long_near_C1.2e-6
+# (C* por defecto), para comparar el código nuevo con el anterior. Extremos del prisma, con el tejido colocado con
+# --c-star = 0.145·theta_d: D = 115 y 3.600 (lambda 33,9 y 189,7 µm; ley a 149,8 y 837,9 µm) y theta_d = 2,2e-6 y 4,5e-9
+# (ley a 148,1 y 840,4 µm). El extremo lejano no pasa de unos 840 µm porque con --tissue-depth 200 el prisma no puede pasar
+# de 1.000 µm.
+# Formato: NOMBRE opciones de run.py (batch.py añade --output-root y --name). Una simulación por línea.
+# Todas con la configuración de referencia y el dominio centrado en el tubo: --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg
+# Generado por make_plans.py: no lo edites a mano.
+pilot_ref_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --max-time 30000
+pilot_ref_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --tissue-depth 200 --max-time 30000
+pilot_D115_s42 --geometry prism --population BM0 --diffusion 115 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 1.45e-08 --tissue-depth 200 --max-time 30000
+pilot_D115_s43 --geometry prism --population BM0 --diffusion 115 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 1.45e-08 --tissue-depth 200 --max-time 30000
+pilot_D3600_s42 --geometry prism --population BM0 --diffusion 3600 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 1.45e-08 --tissue-depth 200 --max-time 30000
+pilot_D3600_s43 --geometry prism --population BM0 --diffusion 3600 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 1.45e-08 --tissue-depth 200 --max-time 30000
+pilot_hm2.2e-6_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --drug-half-max 2.2e-6 --concentration 1.2e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 3.19e-07 --tissue-depth 200 --max-time 30000
+pilot_hm2.2e-6_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --drug-half-max 2.2e-6 --concentration 1.2e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 3.19e-07 --tissue-depth 200 --max-time 30000
+pilot_hm4.5e-9_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --drug-half-max 4.5e-9 --concentration 1.2e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 6.525e-10 --tissue-depth 200 --max-time 30000
+pilot_hm4.5e-9_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --drug-half-max 4.5e-9 --concentration 1.2e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --c-star 6.525e-10 --tissue-depth 200 --max-time 30000

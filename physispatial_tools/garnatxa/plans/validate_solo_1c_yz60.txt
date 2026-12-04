@@ -1,0 +1,10 @@
+# Tarea 4.2, si falla la validación: sólo el tejido compactado (1c), con el prisma entero.
+# Formato: NOMBRE opciones de run.py (batch.py añade --output-root y --name). Una simulación por línea.
+# Todas con la configuración de referencia y el dominio centrado en el tubo: --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg
+# Generado por make_plans.py: no lo edites a mano.
+solo1c_yz60_C5e-7_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 5e-7 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --stop-at-ss --max-time 30000
+solo1c_yz60_C5e-7_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 5e-7 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --stop-at-ss --max-time 30000
+solo1c_yz60_C1.2e-6_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --stop-at-ss --max-time 30000
+solo1c_yz60_C1.2e-6_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 1.2e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --stop-at-ss --max-time 30000
+solo1c_yz60_C3e-6_s42 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 3e-6 --seed 42 --threads 1 --initial-tissue compact --tissue-front-from-law --stop-at-ss --max-time 30000
+solo1c_yz60_C3e-6_s43 --geometry prism --population BM0 --diffusion 1250 --apoptosis-rate 6e-5 --save-interval 100 --drug-time 0 --no-svg --concentration 3e-6 --seed 43 --threads 1 --initial-tissue compact --tissue-front-from-law --stop-at-ss --max-time 30000

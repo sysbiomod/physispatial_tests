@@ -19,6 +19,7 @@ sample_projects_intracellular/boolean/
     physispatial_sphere/
         main.cpp  Makefile  custom_modules/  config/  profiles/  README.md
 physispatial_tools/                    parameter preparation, sweeps, tests, SLURM
+physispatial_tools/garnatxa/           Garnatxa (SLURM) launch plans, batch runner and analyses; see its README.md
 physispatial_provenance/                original hashes, defaults, patches, licenses
 physispatial_validation/tnfalpha_rng/   TNFalpha RNG seeding fix: validation scripts and evidence
 ```
