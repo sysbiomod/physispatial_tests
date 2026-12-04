@@ -212,6 +212,8 @@ python3 -B physispatial_tools/steady_state.py physispatial_runs/<ejecución> [m�
 
 Con `--series-dir DIR` escribe también la serie por estado (`serie_<ejecución>.csv`, con el perfil normalizado y el conteo por columna). Con `--counts-csv FICHERO` escribe el resumen para el ABC: células vivas por columna de x (los mismos intervalos de 40 µm, sin normalizar), media y desviación típica en la última ventana; `run.py --stop-at-ss` lo deja en `steady_state_counts.csv`. El perfil normalizado se usa sólo para decidir el estacionario: depende del intervalo del fondo, apretado contra la tapa, y no sirve para comparar configuraciones. Los parámetros del criterio se pueden cambiar (`--window`, `--sustained`, `--ddof`, etc.); `--d-min-threshold-pct` separa el umbral de d_min del de las células vivas (por defecto, el mismo 5 % acordado). Ambos modos avisan cuando el frente estacionario queda a menos de 20 µm del frente inicial: puede que el tejido empezara demasiado lejos de la fuente y no haya tenido que moverse.
 
+Con `--until T` analiza sólo los estados hasta el minuto T (por ejemplo, los resúmenes a 20.000 min de simulaciones que siguieron hasta 30.000). Con `--drug-csv FICHERO` escribe el perfil del fármaco (`drug_A`) dentro del tubo por las mismas columnas de 40 µm, su concentración C en la fuente y la profundidad de penetración P, donde el perfil cae por debajo de `--drug-threshold-frac`·C (por defecto e⁻³, así que P = 3·λ en un campo exponencial), promediados en la última ventana. Con `--e2-csv FICHERO` escribe el criterio E2, calibrado con el ruido entre semillas: resúmenes de la última ventana, si la simulación es estacionaria y desde cuándo, y la etiqueta en los tiempos de `--e2-times` (por defecto 15.000, 20.000, 25.000 y 30.000 min); sus umbrales se cambian con las opciones `--e2-*`. E2 va al lado del criterio de referencia, que no cambia.
+
 Ejemplo (configuración rápida para C = 1,2e-6: tejido compactado con el frente a 490 µm, 200 µm de tejido por detrás y el resto de la configuración de referencia):
 
 ```bash
@@ -240,7 +242,7 @@ Memoria orientativa medida en el prisma: unos 0,75 MB por célula (4,4 GB con 5.
 python3 -B physispatial_tools/validate_integration.py   # 17 comprobaciones estáticas y de interfaz
 python3 -B physispatial_tools/test_sweeps.py            # 4 comprobaciones de barridos
 python3 -B physispatial_tools/test_tfm_options.py       # 38 comprobaciones de las opciones del TFM
-python3 -B physispatial_tools/test_steady_state.py      # 19 comprobaciones del criterio de estacionario (necesita NumPy y SciPy)
+python3 -B physispatial_tools/test_steady_state.py      # 29 comprobaciones del criterio de estacionario, de E2 y del perfil del fármaco (necesita NumPy y SciPy)
 ```
 
 GitHub Actions ([.github/workflows/physispatial.yml](.github/workflows/physispatial.yml)) compila las tres geometrías, pasa estas comprobaciones y hace el smoke run del prisma en cada push a `main` y en cada pull request. Cilindro y esfera no caben en la memoria de un runner estándar.
