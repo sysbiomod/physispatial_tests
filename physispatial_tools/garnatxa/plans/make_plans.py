@@ -4,7 +4,7 @@
 # Resumen en español: genera todos los planes. Usan el dominio por defecto, que desde 88294fe ya está centrado en
 # el tubo, así que no hace falta ninguna opción para evitar el frente torcido. Si hay que cambiar un plan, se
 # cambia aquí y se vuelve a ejecutar; test_garnatxa.py comprueba que los ficheros coinciden con lo que genera.
-import math,sys
+import math,os,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
 from run import DEFAULT_C_STAR,DEFAULT_FRONT_MARGIN,front_from_law
@@ -33,8 +33,7 @@ CORNER_LAMBDA=140.0;CORNER_THETA_D=10**-7.5;S_REF=math.sqrt(1250*0.1);CORNER_DEP
 # 140 µm, s = s_ref y theta_d = 1e-7 (D = lambda·s, k = s/lambda), hasta 30.000 min, con la configuración del ABC de B1.
 # Semillas: un bloque de cien por grupo, para que ninguna simulación del ABC comparta semilla con otra (cada una es una realización
 # independiente) ni con las ya hechas: 42 a 44 (ref_yz60, long_fast, hot_start, piloto y esquina) y 101 a 140 (B1, theta_ref).
-# theta_A 201 a 240 y theta_B 301 a 340. Las de 401 a 480 quedan para el diseño de la semana 4, que se añadirá cuando esté resuelta la
-# compensación del sesgo de BioFVM (ver comp_validation.txt).
+# theta_A 201 a 240, theta_B 301 a 340 y el diseño de la semana 4 (w4_lhs_design.txt) 401 a 480.
 BLOCK1=(('A',40.0,range(201,241)),('B',140.0,range(301,341)))
 def abc_line(name,lam,s,thd,seed,max_time,depth=200,comp=1.0):
     """Una línea del plan con la configuración del ABC (la de B1) para lambda, s y theta_d: D = lambda·s, k = s/lambda, C* = 0,145·theta_d.
@@ -50,6 +49,52 @@ def abc_line(name,lam,s,thd,seed,max_time,depth=200,comp=1.0):
 # irá a un módulo de physispatial_tools si esta validación pasa. Dos configuraciones con s = s_ref·10^1,5 y theta_d = 1e-7, con lambda
 # = 40 y 140 µm (las de theta_A y theta_B, que sólo cambian en s), semillas 42 y 43, hasta 30.000 min. (etiqueta, lambda, f(theta))
 COMP_F_REF=0.985606;COMP_VALIDATION=(('l40',40.0,0.764991),('l140',140.0,0.703153))
+# Ampliación de la validación (5-12-2026): la primera, con dos semillas por configuración, no pasó su criterio. Ocho semillas compensadas más
+# por configuración, con la misma configuración que comp_validation.txt: 601 a 608 con lambda = 40 µm y 611 a 618 con lambda = 140 µm.
+COMP_EXT_SEEDS={'l40':range(601,609),'l140':range(611,619)}
+# Diseño de la semana 4 (5-12-2026): 80 theta por hipercubo latino (el de mayor distancia mínima entre W4_CANDIDATES candidatos, con
+# random.Random(W4_LHS_SEED), determinista) en escala log, una réplica cada uno, hasta 20.000 min (T de la ruta B), con la configuración
+# del ABC de B1 y SIN compensación. La validación de la compensación (comp_validation.txt) no pasó el criterio fijado antes de lanzar,
+# así que s se limita a s_ref·10^-1,5 a s_ref, donde el sesgo de BioFVM es como mucho el de theta_ref (opción (a)): lambda de 34 a
+# 140 µm, s de 0,354 a 11,18, theta_d de 1e-7·10^-0,5 a 1e-7·10^0,5. Semillas de 401 a 480 (ver BLOCK1).
+W4_N=80;W4_SEEDS=range(401,401+W4_N);W4_LHS_SEED=20261204;W4_CANDIDATES=200
+# Variante: 'reduced' (opción (a), s <= s_ref, sin compensación) o 'compensated' (s de s_ref·10^-1,5 a s_ref·10^1,5, con C y C*
+# multiplicados por F_REF/f(theta), calculado con dirichlet_bias.py: unos 1,3 s por theta). Se cambia aquí si se acepta la compensación.
+W4_VARIANT=os.environ.get('PLANS_W4_VARIANT','reduced')  # la variable de entorno sirve para generar y comprobar la otra variante
+W4_S_MAX={'reduced':S_REF,'compensated':S_REF*10**1.5}
+def w4_bounds(variant=W4_VARIANT):return (('lambda',34.0,140.0),('s',S_REF*10**-1.5,W4_S_MAX[variant]),('theta_d',10**-7.5,10**-6.5))
+W4_BOUNDS=w4_bounds()
+def w4_design(variant=W4_VARIANT):
+    """Hipercubo latino de W4_N puntos en (log lambda, log s, log theta_d), maximin entre W4_CANDIDATES candidatos; cada eje tiene
+    exactamente un punto en cada uno de sus W4_N tramos."""
+    import random
+    rng=random.Random(W4_LHS_SEED);best=None;bounds=w4_bounds(variant)
+    for _ in range(W4_CANDIDATES):
+        cols=[]
+        for _ in bounds:
+            p=list(range(W4_N));rng.shuffle(p);cols.append([(p[i]+rng.random())/W4_N for i in range(W4_N)])
+        pts=list(zip(*cols));dmin=min(sum((a-b)**2 for a,b in zip(pts[i],pts[j])) for i in range(W4_N) for j in range(i))
+        if best is None or dmin>best[0]:best=(dmin,pts)
+    return [{n:10**(math.log10(lo)+u*(math.log10(hi)-math.log10(lo))) for (n,lo,hi),u in zip(bounds,p)} for p in best[1]]
+def w4_files(variant=W4_VARIANT):
+    """w4_lhs_design.txt y w4_lhs_design_thetas.csv de una variante. Con 'compensated', f(theta) y el factor salen de dirichlet_bias.py."""
+    design=w4_design(variant);comp=[1.0]*len(design);fs=[None]*len(design)
+    if variant=='compensated':
+        from dirichlet_bias import F_REF,factor_for
+        for i,t in enumerate(design):fs[i],_=factor_for(t['lambda']*t['s'],t['s']/t['lambda'],t['theta_d']);comp[i]=float(f'{F_REF/fs[i]:.7g}')
+    smin,smax=(f'{v:.3g}'.replace('.',',') if v<1 else f'{v:.4g}'.replace('.',',') for v in w4_bounds(variant)[1][1:])
+    header=['# Diseño de la semana 4 (5-12-2026): 80 theta por hipercubo latino (maximin) en escala log, una réplica cada uno, hasta',
+        '# 20.000 min (T de la ruta B), con la configuración del ABC de B1 (C = 1,2e-6, C* = 0,145·theta_d, 200 µm de tejido)'+(' y sin compensación:' if variant=='reduced' else ','),
+        (f'# lambda de 34 a 140 µm, s = sqrt(D·k) de {smin} a {smax} (opción (a): la compensación del sesgo de BioFVM no se validó), theta_d de' if variant=='reduced' else
+         f'# con C y C* multiplicados por F_REF/f(theta) (compensación del sesgo de BioFVM, dirichlet_bias.py): lambda de 34 a 140 µm, s de {smin} a {smax}, theta_d de'),
+        '# 3,16e-8 a 3,16e-7. Los theta (lambda, s, theta_d, D, k) están en w4_lhs_design_thetas.csv. Semillas de 401 a 480 (ver BLOCK1).']+COMMON
+    lines=[abc_line(f'w4_{i:03d}',t['lambda'],t['s'],t['theta_d'],seed,20000,comp=c) for i,(t,seed,c) in enumerate(zip(design,W4_SEEDS,comp),1)]
+    rows=['simulation,seed,lambda_um,s,theta_d,D_um2_per_min,k_per_min,c_star,law_front_um'+(',f,comp_factor,concentration' if variant=='compensated' else '')]
+    for i,(t,seed,c,f) in enumerate(zip(design,W4_SEEDS,comp,fs),1):
+        lam,sv,thd=t['lambda'],t['s'],t['theta_d']
+        row=f"w4_{i:03d}_s{seed},{seed},{lam:.10g},{sv:.10g},{thd:.10g},{float(f'{lam*sv:.7g}'):.7g},{float(f'{sv/lam:.7g}'):.7g},{float(f'{PILOT_KAPPA*thd*c:.7g}'):.7g},{lam*math.log(1.2e-6/(PILOT_KAPPA*thd)):.1f}"
+        rows.append(row+(f",{f:.6f},{c:.7g},{float(f'{1.2e-6*c:.7g}'):.7g}" if variant=='compensated' else ''))
+    return {'w4_lhs_design.txt':'\n'.join(header+lines)+'\n','w4_lhs_design_thetas.csv':'\n'.join(rows)+'\n'}
 def corner_line(depth,s):
     D=CORNER_LAMBDA*S_REF;k=S_REF/CORNER_LAMBDA
     abc=B1_ABC.replace('--diffusion 1250',f'--diffusion {D:.7g}').replace('--decay 0.1',f'--decay {k:.7g}').replace('--drug-half-max 1e-7',f'--drug-half-max {CORNER_THETA_D:.7g}')
@@ -141,8 +186,18 @@ def plans():
         '# El resto como theta_A y theta_B (b1_A_replicas.txt y b1_B_replicas.txt), que sólo se diferencian en s: compensada, cada pareja',
         '# debería dar el mismo frente que sus 40 réplicas; sin compensar quedaría a -10 y -47 µm. Semillas 42 y 43, hasta 30.000 min.']+COMMON,
         [abc_line(f'comp_{tag}',lam,S_REF*10**1.5,1e-7,seed,30000,comp=COMP_F_REF/f) for tag,lam,f in COMP_VALIDATION for seed in LONG_SEEDS])
+    out['comp_validation_ext.txt']=(['# Ampliación de la validación de la compensación del sesgo de BioFVM (5-12-2026): las mismas configuraciones que comp_validation.txt',
+        '# (lambda = 40 y 140 µm con s = s_ref·10^1,5 y theta_d = 1e-7, C y C* multiplicados por f(theta_ref)/f(theta)), con 8 semillas más por',
+        '# configuración: 601 a 608 (lambda = 40 µm) y 611 a 618 (lambda = 140 µm), hasta 30.000 min. Con las dos de comp_validation.txt son 10 por',
+        '# configuración, frente a las 40 réplicas de theta_A y theta_B.']+COMMON,
+        [abc_line(f'comp_{tag}',lam,S_REF*10**1.5,1e-7,seed,30000,comp=COMP_F_REF/f) for tag,lam,f in COMP_VALIDATION for seed in COMP_EXT_SEEDS[tag]])
     text={name:'\n'.join(header+lines)+'\n' for name,(header,lines) in out.items()}
+    text.update(w4_files())
     return text
+if __name__=='__main__' and len(sys.argv)>3 and sys.argv[1]=='--w4':
+    # python3 make_plans.py --w4 reduced|compensated CARPETA: sólo los dos ficheros del diseño de esa variante, en CARPETA
+    for name,text in w4_files(sys.argv[2]).items():(Path(sys.argv[3])/name).write_text(text);print(Path(sys.argv[3])/name)
+    sys.exit()
 if __name__=='__main__':
     folder=Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parent
     for name,text in plans().items():(folder/name).write_text(text);print(folder/name,text.count('\n')-text.count('\n#')-1,'líneas')

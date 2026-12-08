@@ -348,7 +348,7 @@ $PYTHON -B physispatial_tools/steady_state.py $RUNS_ROOT/corner_lambda140/corner
 - **Semillas:** un bloque de cien por grupo. Así ninguna simulación del ABC comparte semilla con otra ni con las ya hechas: 42 a 44 (`ref_yz60`, `long_fast`, `hot_start`, el piloto y la esquina) y 101 a 140 (B1). Las de 401 a 480 quedan para el diseño de la semana 4.
 - **Comprobaciones de `test_garnatxa.py`:** `run.py` acepta las 80 líneas; θ_A y θ_B son iguales que B1 salvo D, k y la semilla; las 120 semillas del ABC (B1, θ_A y θ_B) son distintas y nuevas.
 
-**El diseño de la semana 4 (80 θ por hipercubo latino) no está en este commit.** Con s alto, BioFVM deja el campo del fármaco hasta un 30 % por debajo del continuo, porque aplica las condiciones de Dirichlet de la placa entre los barridos del solver (sección siguiente). El diseño se añadirá cuando esté validada la compensación de ese sesgo. θ_A y θ_B, con s = s_ref, no están afectados.
+**El diseño de la semana 4 está en su propia sección, al final.** Con s alto, BioFVM deja el campo del fármaco hasta un 30 % por debajo del continuo, porque aplica las condiciones de Dirichlet de la placa entre los barridos del solver (sección siguiente). θ_A y θ_B, con s = s_ref, no están afectados.
 
 **Lanzar** desde la raíz del repositorio en Garnatxa: 40 trabajos de 2 CPU con dos simulaciones por núcleo, 80 CPU en total. Todos en QoS `short`:
 ```bash
@@ -383,3 +383,58 @@ Todas con s = s_ref·10^1,5 = 353,55, θ_d = 1e-7, hasta 30.000 min, y lo demás
 ```bash
 sbatch --array=0-1 --qos=short --time=11:00:00 --job-name=comp_val physispatial_tools/garnatxa/validate_fast_config.sbatch physispatial_tools/garnatxa/plans/comp_validation.txt
 ```
+
+## Diseño de la semana 4: 80 θ con s ≤ s_ref (5-12-2026)
+
+**Por qué con s ≤ s_ref.** La validación de la compensación del sesgo de BioFVM (sección anterior) no pasó el criterio que se fijó antes de lanzarla. Por eso el diseño usa la opción (a): s de s_ref·10^-1,5 a s_ref, sin compensación. En ese rango el sesgo es como mucho el de θ_ref: f de 0,985 a 0,9995.
+
+**Qué.** `plans/w4_lhs_design.txt` (lo genera `make_plans.py`): 80 θ, de `w4_001_s401` a `w4_080_s480`, por hipercubo latino en escala log. De 200 candidatos, se queda con el de mayor distancia mínima entre puntos (semilla fija).
+- λ de 34 a 140 µm, s de 0,354 a 11,18 y θ_d de 3,16e-8 a 3,16e-7.
+- Una réplica por θ, hasta 20.000 min.
+- Configuración del ABC de B1: C = 1,2e-6, C* = 0,145·θ_d y 200 µm de tejido.
+
+Resultado del diseño:
+- D va de 16,2 a 1.213 µm²/min y k, de 0,0037 a 0,265 1/min.
+- El frente de la ley queda de 129 a 704 µm.
+- Los θ están en `plans/w4_lhs_design_thetas.csv`.
+
+`test_garnatxa.py` comprueba:
+- que cada eje tiene un punto en cada uno de los 80 tramos;
+- que el CSV coincide con lo que recibe `run.py`;
+- que las 200 semillas del ABC (B1, θ_A, θ_B y el diseño) son distintas y nuevas.
+
+**La compensación no se aceptó** (validación ampliada, decisión del 8-12-2026), así que el diseño se queda con s ≤ s_ref. `make_plans.py` conserva la variante compensada (`PLANS_W4_VARIANT=compensated`: los mismos 80 puntos con s hasta s_ref·10^1,5, y C y C* multiplicados por F_REF/f(θ)), pero necesita `dirichlet_bias.py`, que no está en el repositorio.
+
+**Lanzar** desde la raíz de la copia del repositorio (`$REPO`), con `REPO`, `PYTHON` y `RUNS_ROOT` en el entorno (paso 2 de "Antes de lanzar"). Son 40 trabajos de 2 CPU con dos simulaciones por núcleo (80 CPU), en QoS `short`:
+```bash
+sbatch --array=0-39 --qos=short --time=11:00:00 --job-name=w4_lhs physispatial_tools/garnatxa/validate_fast_config.sbatch physispatial_tools/garnatxa/plans/w4_lhs_design.txt
+```
+**Por qué `--time=11:00:00`.** Es el tiempo para trabajos de dos simulaciones de 20.000 min, sacado del coste medido en producción con los nodos llenos (análisis de coste del bloque 1, fuera del repositorio): θ_A tardó en los Xeon una media de 6,5 h por simulación de 20.000 min, y hasta 7,3 h. Con 7 h se habrían cortado trabajos. Para 30.000 min, `--time=15:00:00`.
+
+
+## Ampliación de la validación de la compensación (5-12-2026)
+
+**Qué.** `plans/comp_validation_ext.txt` (lo genera `make_plans.py`): 16 simulaciones con la misma configuración que `comp_validation.txt`.
+- `comp_l40_s601` a `comp_l40_s608` (λ = 40 µm);
+- `comp_l140_s611` a `comp_l140_s618` (λ = 140 µm).
+
+En todas: s = s_ref·10^1,5, θ_d = 1e-7, C y C* compensados y hasta 30.000 min. Con las dos de `comp_validation.txt` son 10 por configuración. `test_garnatxa.py` comprueba que son iguales que las de `comp_validation.txt` salvo la semilla, y que sus semillas no las usa ninguna otra simulación.
+
+Si el plan aún no está en el repositorio, se copia a mano a `physispatial_tools/garnatxa/plans/` del clon; queda sin seguimiento y hay que borrarlo antes del `git pull` que lo añada.
+
+**Lanzar** desde la raíz de la copia del repositorio (`$REPO`), con `REPO`, `PYTHON` y `RUNS_ROOT` en el entorno (paso 2 de "Antes de lanzar"). Son 8 trabajos de 2 CPU con dos simulaciones por núcleo (16 CPU), en QoS `short`, y `--time=15:00:00` porque son 30.000 min:
+```bash
+sbatch --array=0-7 --qos=short --time=15:00:00 --job-name=comp_val_ext physispatial_tools/garnatxa/validate_fast_config.sbatch physispatial_tools/garnatxa/plans/comp_validation_ext.txt
+```
+Los resultados quedan en `$RUNS_ROOT/comp_validation_ext`. El criterio de decisión está escrito antes de lanzar, fuera del repositorio.
+
+## Poda de la salida del banco (`--keep-last`, decidida el 7-12-2026)
+
+Para que el banco del ABC quepa en el disco compartido, cada simulación del banco guarda sólo la ventana de 30 estados que acaba en T y el microentorno del último estado: unos 50 MB en lugar de 400 a 500 MB. La activa la opción `--keep-last 30` en la línea del plan; es una opción de `batch.py`, que la quita antes de llamar a `run.py`. Ningún plan del bloque 1, del diseño ni de las validaciones la lleva (lo comprueba `test_garnatxa.py`).
+
+- **Cuándo:** al acabar la simulación, sólo si está en `FINISHED`, llegó a `max_time` y están los 30 últimos estados (`.xml` y `_cells.mat`) y el `_microenvironment0.mat` del último. Si falla, se corta o le falta algo de la ventana, no se borra nada (y queda `"pruned": false` en `batch_info.json`).
+- **Qué borra**, sólo dentro de `output/` y por patrones explícitos: los estados anteriores, los demás `_microenvironment0.mat`, `*_graph.txt`, `*_boolean_intracellular.csv`, `*.svg`, `initial_*` y `final_*` (el mismo estado que el último). Se quedan los metadatos pequeños (`PhysiCell_settings.xml`, `dictionaries.txt`, `rules.*`...) y todo lo que está fuera de `output/` (`config/`, `run_manifest.json`, `batch_info.json`, `simulation.log`). Lo guardado y lo borrado queda en `pruned.json`.
+- **Después:** `$PYTHON physispatial_tools/garnatxa/batch.py prune PLAN --root $RUNS_ROOT/<plan> [--dry-run]` poda las simulaciones terminadas de las líneas con `--keep-last` que aún no lo estén (no repite nada). `batch.py status` marca las podadas.
+- **El 5 % que se guarda entero:** `plans/bank.py` (`choose_keep_all`) elige el 5 % de los θ del banco con una semilla fija (`BANK_KEEP_SEED`); sus réplicas van sin `--keep-last` y el CSV de θ lleva la columna `keep_all`. `bank_lines` admite un número de réplicas distinto por θ. El plan del banco lo generará `make_plans.py` cuando se conozca m* (D1).
+- **Los 500 θ con 4 réplicas** (decidido el 7-12-2026): si m* = 2, `replicas_per_theta` elige 500 θ del banco con otra semilla fija (`BANK_M4_SEED`, distinta de `BANK_KEEP_SEED`) y les da 4 réplicas, para el punto m = 4 del barrido en m; el resto lleva 2. Si m* = 4, todos llevan 4 y no hay subconjunto. El CSV de θ lleva la columna `n_replicas` (`with_bank_columns`). Las dos elecciones son independientes y pueden solaparse: un θ puede guardarse entero y llevar 4 réplicas. Con 1.200 θ, por ejemplo, coinciden 23 de los 60 que se guardan enteros (al azar se esperan 25).
+- **Análisis con la salida podada** (comprobado con cuatro réplicas de θ_ref cortadas a 20.000 min y podadas): `steady_state.py --until 20000 --counts-csv --drug-csv` y `replicate_noise.py replicas` dan los mismos resúmenes del ABC, conteos, variabilidad y suelo de ruido que con la salida completa. El perfil del fármaco usa sólo el último estado, con una diferencia relativa de 5e-5 como mucho. Cambian, como es lógico, las columnas que miran la serie entera (`n_states`, `initial_live_cells`, `minimum_live_cells`, `net_change_pct`, `first_ss_time`, `sustained_ss_time`) y `mean_live` de `cost.csv`, que sale de la ventana: para el coste, usar los agentes de `simulation.log`. La etiqueta E2 (`--e2-csv`) necesita 100 estados y no se puede calcular.

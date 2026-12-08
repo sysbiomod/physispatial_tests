@@ -403,12 +403,21 @@ def read_substrate(xml_path,name):
     names=[v.get('name') for v in me.find('.//variables')]
     m=loadmat(xml_path.parent/me.find('.//data').findtext('filename').strip())['multiscale_microenvironment']
     return m[0],m[1],m[2],m[4+names.index(name)]
+def has_microenvironment(xml_path):
+    """Si el estado tiene su fichero de microentorno (_microenvironment0.mat): las salidas podadas sólo lo guardan en el último estado."""
+    xml_path=Path(xml_path);me=ET.parse(xml_path).getroot().find('.//microenvironment')
+    name=me.find('.//data').findtext('filename').strip() if me is not None and me.find('.//data') is not None else None
+    return bool(name) and (xml_path.parent/name).is_file()
 def drug_profile(run,until=None,cfg=DRUG,source_x=CRITERION['source_x'],bin_width=CRITERION['bin_width_um'],n_bins=CRITERION['n_bins']):
-    """Perfil del sustrato por columna (25 de 40 µm), su C en la fuente, P y lambda ajustada, en la ventana que acaba en until (o al final)."""
+    """Perfil del sustrato por columna (25 de 40 µm), su C en la fuente, P y lambda ajustada, en la ventana que acaba en until (o al final).
+    Promedia los estados de la ventana que tienen microentorno: todos en una salida completa, sólo el último en una salida podada
+    (el campo del fármaco es estacionario mucho antes de T, así que la diferencia es de 1e-5 relativo). window_start y window_end son los
+    del primer y último estado usados."""
     run=Path(run);output=run/'output' if (run/'output').is_dir() else run
     files=[(float(ET.parse(f).getroot().findtext('metadata/current_time')),f) for f in output_states(output)]
     files=[(t,f) for t,f in files if until is None or t<=until+1.0][-cfg['window']:]
-    if not files:raise ValueError(f'{run}: no states for the drug profile')
+    files=[(t,f) for t,f in files if has_microenvironment(f)]
+    if not files:raise ValueError(f'{run}: no state with a microenvironment file in the window for the drug profile')
     src=source_positions(output.parent);slices=None;plate=[]
     for t,f in files:
         x,y,z,c=read_substrate(f,cfg['substrate']);dx=float(np.min(np.diff(np.unique(x))))

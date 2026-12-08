@@ -4,7 +4,8 @@
 import csv,json,math,os,shlex,subprocess,sys,tempfile
 from pathlib import Path
 HERE=Path(__file__).resolve().parent;sys.path.insert(0,str(HERE));sys.path.insert(0,str(HERE.parent));sys.path.insert(0,str(HERE/'plans'))
-from batch import cpu_model,read_plan,set_aside,status
+from batch import cpu_model,prune,read_plan,read_plan_options,set_aside,split_batch_options,status
+from bank import BANK_KEEP_SEED,BANK_M4_SEED,bank_lines,choose_keep_all,replicas_per_theta,with_bank_columns,with_keep_all_column
 from summarize_profile import classify,loop_speed,parse_report,seconds
 from gperftools_report import read_maps,read_profile,reports
 from compare_fronts import REFERENCE_OFFCENTRE,compare,fit,law
@@ -24,8 +25,8 @@ def main():
           and all(f'{v}="${{{v}:-' in t for v in ('REPO','MODULES','PYTHON','RUNS_ROOT')) and 'MODULE_COMMANDS="${MODULE_COMMANDS-module swap' in t and 'RUNS_ROOT="${RUNS_ROOT:-$HOME/physispatial_runs}"' in t
           and 'MODULE_COMMANDS="${MODULE_COMMANDS-module swap gnu9/9.4.0 gnu14/14.2.0}"' in t for t in sbatch))
     plans={p.stem:read_plan(p) for p in (HERE/'plans').glob('*.txt')}
-    names=('ref_yz60','validate_fast_yz60','validate_solo_1c_yz60','validate_solo_1d_yz60','bench_yz60','long_fast','hot_start','pilot_route_b','b1_ref_replicas','corner_lambda140','corner_lambda140_depth260','b1_A_replicas','b1_B_replicas','comp_validation')
-    check('plans_parse',set(plans)==set(names) and [len(plans[k]) for k in names]==[18,6,6,6,12,8,12,10,40,2,2,40,40,4])
+    names=('ref_yz60','validate_fast_yz60','validate_solo_1c_yz60','validate_solo_1d_yz60','bench_yz60','long_fast','hot_start','pilot_route_b','b1_ref_replicas','corner_lambda140','corner_lambda140_depth260','b1_A_replicas','b1_B_replicas','comp_validation','w4_lhs_design','comp_validation_ext')
+    check('plans_parse',set(plans)==set(names) and [len(plans[k]) for k in names]==[18,6,6,6,12,8,12,10,40,2,2,40,40,4,80,16])
     # Los planes son exactamente lo que genera make_plans.py, y todos usan el dominio centrado (sin frente torcido).
     check('plans_match_make_plans_and_all_use_centred_domain',all((HERE/'plans'/n).read_text()==text for n,text in generated_plans().items())
           and not any('--yz-margin' in a or '--source-footprint' in a for plan in plans.values() for _,a in plan))
@@ -38,7 +39,7 @@ def main():
                 r=subprocess.run([sys.executable,'-B',str(ROOT/'physispatial_tools/run.py'),*args,'--output-root',str(Path(temp)/stem),'--name',name,'--prepare-only'],capture_output=True,text=True,cwd=ROOT)
                 assert r.returncode==0,(name,r.stderr)
                 seen[name]=json.loads((Path(temp)/stem/name/'run_manifest.json').read_text())
-        check('every_plan_line_prepares_with_run_py',len(seen)==206 and all(m['domain'][2:]==[-160,200,-160,200] and m['source_voxels']==100 for m in seen.values()))
+        check('every_plan_line_prepares_with_run_py',len(seen)==302 and all(m['domain'][2:]==[-160,200,-160,200] and m['source_voxels']==100 for m in seen.values()))
         fast={n:m for n,m in seen.items() if n.startswith('fast_yz60_')}
         check('validate_fast_is_fast_config',all(m['threads']==1 and m['stop_at_ss'] and m['initial_tissue']=='compact' and m['save_interval']==100
               and m['apoptosis_rate']==6e-5 and m['diffusion']==1250 and m['drug_activation_time']==0 for m in fast.values())
@@ -111,7 +112,7 @@ def main():
         # Validación de la compensación del sesgo de BioFVM: lambda = 40 y 140 µm con s = s_ref·10^1,5, C y C* multiplicados por el mismo
         # factor f(theta_ref)/f(theta) (así la ley coloca el tejido igual que en theta_A y theta_B, salvo el redondeo de C y C* a 7 cifras:
         # menos de 0,001 µm), y lo demás como theta_A y theta_B.
-        comp={n:m for n,m in seen.items() if n.startswith('comp_')};factor={'l40':0.985606/0.764991,'l140':0.985606/0.703153}
+        comp={n:m for n,m in seen.items() if n.startswith('comp_') and m['seed'] in (42,43)};factor={'l40':0.985606/0.764991,'l140':0.985606/0.703153}
         ref={'l40':seen['b1_A_s201'],'l140':seen['b1_B_s301']};geo=('prism_length','domain','initial_cells','end_cap_x','voxel_shift')
         check('comp_validation_compensates_c_and_c_star_and_keeps_the_geometry',len(comp)==4 and sorted(m['seed'] for m in comp.values())==[42,42,43,43]
               and all(math.isclose(math.sqrt(m['diffusion']/m['decay']),ref[t]['diffusion']**0.5/ref[t]['decay']**0.5,rel_tol=1e-6)
@@ -121,9 +122,27 @@ def main():
                       and abs(m['tissue_front_law']['law_front_distance']-ref[t]['tissue_front_law']['law_front_distance'])<1e-3
                       and {x:v for x,v in keep(m).items() if x!='concentration'}=={x:v for x,v in keep(ref[t]).items() if x!='concentration'}
                       for n,m in comp.items() for t in [n.split('_')[1]]))
-        # Semillas del ABC: ninguna se repite entre B1, theta_A y theta_B, ni con 42, 43 y 44.
-        abc_seeds=[m['seed'] for n,m in seen.items() if n.startswith('b1_')]
-        check('abc_seeds_are_unique_and_new',len(abc_seeds)==120 and len(set(abc_seeds))==120 and not set(abc_seeds)&{42,43,44})
+        # Ampliación de la validación: 8 semillas más por configuración (601 a 608 y 611 a 618), iguales que comp_validation salvo la semilla
+        # (y lo que depende de ella), y semillas que no usa ninguna otra simulación de los planes.
+        ext={n:m for n,m in seen.items() if n.startswith('comp_') and m['seed']>=600};others={m['seed'] for n,m in seen.items() if n not in ext}
+        check('comp_validation_ext_is_comp_validation_with_new_seeds',len(ext)==16
+              and sorted(m['seed'] for n,m in ext.items() if n.startswith('comp_l40_'))==list(range(601,609))
+              and sorted(m['seed'] for n,m in ext.items() if n.startswith('comp_l140_'))==list(range(611,619))
+              and all(same(m)==same(seen['comp_'+n.split('_')[1]+'_s42']) for n,m in ext.items()) and not {m['seed'] for m in ext.values()}&others)
+        # Diseño de la semana 4 (opción (a), sin compensación): 80 theta, un punto por tramo en cada eje en escala log (lambda de 34 a 140 µm,
+        # s de s_ref·10^-1,5 a s_ref, theta_d de 10^-7,5 a 10^-6,5), 20.000 min, C = 1,2e-6, y el CSV coincide con lo que recibe run.py.
+        w4={n:m for n,m in seen.items() if n.startswith('w4_')};rows={r['simulation']:r for r in csv.DictReader((HERE/'plans'/'w4_lhs_design_thetas.csv').open())}
+        compensated='comp_factor' in next(iter(rows.values()))  # variante compensada de make_plans.py (PLANS_W4_VARIANT=compensated)
+        bounds={'lambda_um':(34,140),'s':(math.sqrt(125)*10**-1.5,math.sqrt(125)*(10**1.5 if compensated else 1)),'theta_d':(10**-7.5,10**-6.5)}
+        strata={a:sorted(int(80*(math.log10(float(r[a]))-math.log10(lo))/(math.log10(hi)-math.log10(lo))) for r in rows.values()) for a,(lo,hi) in bounds.items()}
+        check('w4_design_is_a_latin_hypercube_on_its_prior_and_matches_its_csv',len(w4)==80 and set(w4)==set(rows) and all(v==list(range(80)) for v in strata.values())
+              and all(m['max_time']==20000 and math.isclose(m['concentration'],float(rows[n]['concentration']) if compensated else 1.2e-6,rel_tol=1e-9) and {x:v for x,v in keep(m).items() if x not in ('max_time','concentration')}=={x:v for x,v in keep(b1['b1_ref_s101']).items() if x not in ('max_time','concentration')}
+                      and m['seed']==int(rows[n]['seed']) and m['diffusion']==float(rows[n]['D_um2_per_min']) and m['decay']==float(rows[n]['k_per_min'])
+                      and math.isclose(m['drug_half_max'],float(rows[n]['theta_d']),rel_tol=1e-6) and math.isclose(m['tissue_front_law']['c_star'],0.145*m['drug_half_max']*(float(rows[n]['comp_factor']) if compensated else 1),rel_tol=1e-6)
+                      and math.isclose(math.sqrt(m['diffusion']/m['decay']),float(rows[n]['lambda_um']),rel_tol=1e-6) and m['prism_length']<=1000 for n,m in w4.items()))
+        # Semillas del ABC: ninguna se repite entre B1, theta_A, theta_B y el diseño, ni con 42, 43 y 44.
+        abc_seeds=[m['seed'] for n,m in seen.items() if n.startswith(('b1_','w4_'))]
+        check('abc_seeds_are_unique_and_new',len(abc_seeds)==200 and len(set(abc_seeds))==200 and not set(abc_seeds)&{42,43,44})
         check('bench_threads_match_names',all(m['threads']==int(n.split('_')[1][1:]) and m['max_time']==2000 for n,m in seen.items() if n.startswith('bench_')))
         # batch.py status: terminada, cortada (RUNNING sin trabajo vivo), sin empezar.
         root=Path(temp)/'status';plan=plans['validate_fast_yz60']
@@ -222,5 +241,74 @@ def main():
     with tempfile.TemporaryDirectory(prefix='bateria_') as temp:
         r=subprocess.run([sys.executable,'-B',str(HERE/'analyze_battery.py'),'--root',temp],capture_output=True,text=True)
         check('analyze_battery_runs_without_results',r.returncode==3 and 'Sin resultados todavía (18)' in r.stdout and 'validate_fast_yz60' in r.stdout)
+    # Poda del banco (batch.py, --keep-last; decidida el 7-12-2026). Carpeta falsa con todos los ficheros de una salida de 20.000 min
+    # guardada cada 100 min: estados 0 a 200 con microentorno, grafos y red booleana, svg, initial_*, final_* y los metadatos.
+    META=['PhysiCell_settings.xml','dictionaries.txt','cell_rules.csv','rules.txt','rules.html','detailed_rules.txt','detailed_rules.html']
+    def fake_run(root,name,state='FINISHED',final=20000.01,drop=()):
+        run=Path(root)/name;out=run/'output';out.mkdir(parents=True);(run/'config').mkdir()
+        for f in ('config/run.xml','simulation.log','batch_info.json','slurm_job.txt'):(run/f).write_text('x')
+        (run/'run_manifest.json').write_text(json.dumps(dict(state=state,final_time=final,max_time=20000.0,save_interval=100.0)))
+        for i in range(201):
+            for suffix in ('.xml','_cells.mat','_microenvironment0.mat','_cell_neighbor_graph.txt','_attached_cells_graph.txt','_spring_attached_cells_graph.txt','_boolean_intracellular.csv'):
+                (out/f'output{i:08d}{suffix}').write_text('x')
+            (out/f'snapshot{i:08d}.svg').write_text('x')
+        for f in ['initial.xml','initial_cells.mat','initial_microenvironment0.mat','initial.svg','final.xml','final_cells.mat','final_microenvironment0.mat',
+                  'final.svg','final_cell_neighbor_graph.txt','final_boolean_intracellular.csv','legend.svg']+META:(out/f).write_text('x')
+        for f in drop:(out/f).unlink()
+        return run
+    listing=lambda run:sorted(p.relative_to(run).as_posix() for p in run.rglob('*') if p.is_file())
+    with tempfile.TemporaryDirectory(prefix='poda_') as temp:
+        run=fake_run(temp,'ok');first=prune(run,30);kept=listing(run)
+        window=[f'output/output{i:08d}{s}' for i in range(171,201) for s in ('.xml','_cells.mat')]+['output/output00000200_microenvironment0.mat']
+        rec=json.loads((run/'pruned.json').read_text());second=prune(run,30)
+        check('prune_keeps_the_last_30_states_the_last_microenvironment_and_the_metadata',first['result']=='podada'
+              and kept==sorted(window+[f'output/{f}' for f in META]+['config/run.xml','simulation.log','batch_info.json','slurm_job.txt','run_manifest.json','pruned.json'])
+              and rec['window_states']==[171,200] and rec['window_times_min']==[17100.0,20000.0] and rec['deleted_files']==201*8+11-61
+              and second['result']=='ya podada' and listing(run)==kept)
+        cases={'failed':dict(state='FAILED'),'running':dict(state='RUNNING'),'short':dict(final=15000.0),
+               'no_cells_185':dict(drop=['output00000185_cells.mat']),'no_last_micro':dict(drop=['output00000200_microenvironment0.mat']),
+               'gap_185':dict(drop=['output00000185.xml'])}
+        untouched=True
+        for name,kw in cases.items():
+            run=fake_run(temp,name,**kw);before=listing(run);r=prune(run,30)
+            untouched=untouched and r['result']=='no se poda' and listing(run)==before and not (run/'pruned.json').exists()
+        check('prune_deletes_nothing_if_failed_running_short_or_window_incomplete',untouched)
+        # batch.py prune en seco y de verdad: sólo las líneas con --keep-last.
+        root=Path(temp)/'root';fake_run(root,'a');fake_run(root,'b')
+        (Path(temp)/'p.txt').write_text('a --geometry prism --keep-last 30\nb --geometry prism\n')
+        dry=subprocess.run([sys.executable,'-B',str(HERE/'batch.py'),'prune',str(Path(temp)/'p.txt'),'--root',str(root),'--dry-run'],capture_output=True,text=True)
+        real=subprocess.run([sys.executable,'-B',str(HERE/'batch.py'),'prune',str(Path(temp)/'p.txt'),'--root',str(root)],capture_output=True,text=True)
+        check('batch_prune_only_lines_with_keep_last',dry.returncode==0 and 'a: se podaría' in dry.stdout and real.returncode==0 and 'a: podada' in real.stdout
+              and (root/'a'/'pruned.json').exists() and not (root/'b'/'pruned.json').exists() and len(listing(root/'b'))==len(listing(fake_run(Path(temp)/'c','b'))))
+        # --keep-last es de batch.py: se quita antes de run.py y se valida.
+        (Path(temp)/'q.txt').write_text('x --geometry prism --keep-last 30 --seed 1\ny --keep-last=5 --geometry prism\nz --geometry prism\n')
+        bad=[]
+        for args in (['--keep-last','0'],['--keep-last','x'],['--keep-last'],['--keep-last','3','--keep-last','4']):
+            try:split_batch_options(args);bad.append(False)
+            except ValueError:bad.append(True)
+        check('keep_last_is_stripped_before_run_py_and_validated',read_plan(Path(temp)/'q.txt')==[('x',['--geometry','prism','--seed','1']),('y',['--geometry','prism']),('z',['--geometry','prism'])]
+              and [o['keep_last'] for o in read_plan_options(Path(temp)/'q.txt').values()]==[30,5,None] and all(bad))
+    check('no_existing_plan_has_keep_last',all(o['keep_last'] is None for p in (HERE/'plans').glob('*.txt') for o in read_plan_options(p).values()))
+    # Banco: el 5 % de θ que se guarda entero (semilla fija, no depende del orden) y réplicas que pueden cambiar entre θ.
+    ids=[f'w{i:03d}' for i in range(1,81)];keep=choose_keep_all(ids)
+    lines=bank_lines(ids[:3],{ids[0]:4,ids[1]:2,ids[2]:3},lambda t,r:f'{t}_r{r} --geometry prism',keep_all=[ids[1]])
+    errors=[]
+    for kw in (dict(replicas=0,keep_all=[]),dict(replicas=2,keep_all=['otro'])):
+        try:bank_lines(ids[:2],kw['replicas'],lambda t,r:f'{t}_{r}',kw['keep_all']);errors.append(False)
+        except ValueError:errors.append(True)
+    check('bank_keep_all_is_5_percent_reproducible_and_replicas_can_vary',len(keep)==4 and keep==choose_keep_all(list(reversed(ids))) and len(choose_keep_all(ids[:41]))==3
+          and len(lines)==9 and all(('--keep-last' not in l)==l.startswith(ids[1]) for l in lines) and split_batch_options(shlex.split(lines[0])[1:])[1]['keep_last']==30
+          and [r['keep_all'] for r in with_keep_all_column([{'theta':t} for t in ids[:3]],[ids[1]])]==[0,1,0] and all(errors))
+    # Réplicas del banco (decidido el 7-12-2026): con m* = 2, 500 θ elegidos con otra semilla llevan 4 réplicas; con m* = 4, todos 4.
+    big=[f't{i:04d}' for i in range(1,1201)];rep2,sub=replicas_per_theta(big,2);rep4,sub4=replicas_per_theta(big,4)
+    keep_big=choose_keep_all(big);cols=with_bank_columns([{'theta':t} for t in big],keep_big,rep2)
+    small_error=False
+    try:replicas_per_theta(big[:400],2)
+    except ValueError:small_error=True
+    check('bank_500_theta_with_4_replicas_if_m_star_is_2_deterministic_and_independent_of_keep_all',
+          len(sub)==500 and sum(v==4 for v in rep2.values())==500 and sum(v==2 for v in rep2.values())==700 and replicas_per_theta(list(reversed(big)),2)==(rep2,sub)
+          and sub4==[] and set(rep4.values())=={4} and BANK_KEEP_SEED!=BANK_M4_SEED and len(keep_big)==60 and set(keep_big)!=set(sub[:60])
+          and sum(r['n_replicas'] for r in cols)==2*700+4*500 and sum(r['keep_all'] for r in cols)==60 and small_error
+          and len(bank_lines(big,rep2,lambda t,r:f'{t}_r{r} --geometry prism',keep_big))==3400)
     print(json.dumps(tests,indent=2))
 if __name__=='__main__':main()

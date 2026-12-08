@@ -167,6 +167,16 @@ def main():
         d1=np.mean([1e-6*np.exp(-20/100),1e-6*np.exp(-40/100)])
         check('drug_profile_column_means_P_and_lambda_on_an_exponential_field',dp['window_end']==200 and dp['window_start']==0 and abs(dp['c_source']-1e-6)<1e-18
               and abs(dp['lambda_fit_um']-100)<1e-6 and abs(dp['P_um']-300)<1e-6 and abs(DRUG['threshold_frac']-np.exp(-3))<1e-15 and abs(dp['drug_1']-d1)/d1<1e-9 and dp['threshold']==DRUG['threshold_frac']*dp['c_source'])
+        # Salida podada (la del banco): la ventana conserva sus estados, pero sólo el último tiene el fichero de microentorno. El perfil sale
+        # de ese estado: igual que el completo en un campo estacionario, con la ventana reducida a ese estado.
+        for i in range(2):(dout/f'output{i:08d}_microenvironment0.mat').unlink()
+        dq=drug_profile(dout.parent,until=200)
+        check('drug_profile_uses_only_states_with_a_microenvironment',dq['window_start']==dq['window_end']==200 and abs(dq['P_um']-dp['P_um'])<1e-9
+              and all(abs(dq[f'drug_{j}']-dp[f'drug_{j}'])<=1e-12*abs(dp[f'drug_{j}']) for j in range(1,26) if dp[f'drug_{j}']==dp[f'drug_{j}']))
+        (dout/'output00000002_microenvironment0.mat').unlink()
+        try:drug_profile(dout.parent,until=200);none=False
+        except ValueError:none=True
+        check('drug_profile_without_any_microenvironment_raises',none)
         # Conteo por columna para el ABC: 30 células a 10 µm unas de otras -> 3, 4, 4, 4, 4, 4, 4, 3 por intervalo de 40 µm.
         counts=Path(temp)/'counts.csv'
         subprocess.run([sys.executable,'-B',str(Path(__file__).with_name('steady_state.py')),str(out.parent),'--csv',str(Path(temp)/'x.csv'),'--counts-csv',str(counts)],check=True,capture_output=True)
