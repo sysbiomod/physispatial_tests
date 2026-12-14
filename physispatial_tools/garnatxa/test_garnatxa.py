@@ -25,8 +25,8 @@ def main():
           and all(f'{v}="${{{v}:-' in t for v in ('REPO','MODULES','PYTHON','RUNS_ROOT')) and 'MODULE_COMMANDS="${MODULE_COMMANDS-module swap' in t and 'RUNS_ROOT="${RUNS_ROOT:-$HOME/physispatial_runs}"' in t
           and 'MODULE_COMMANDS="${MODULE_COMMANDS-module swap gnu9/9.4.0 gnu14/14.2.0}"' in t for t in sbatch))
     plans={p.stem:read_plan(p) for p in (HERE/'plans').glob('*.txt')}
-    names=('ref_yz60','validate_fast_yz60','validate_solo_1c_yz60','validate_solo_1d_yz60','bench_yz60','long_fast','hot_start','pilot_route_b','b1_ref_replicas','corner_lambda140','corner_lambda140_depth260','b1_A_replicas','b1_B_replicas','comp_validation','w4_lhs_design','comp_validation_ext')
-    check('plans_parse',set(plans)==set(names) and [len(plans[k]) for k in names]==[18,6,6,6,12,8,12,10,40,2,2,40,40,4,80,16])
+    names=('ref_yz60','validate_fast_yz60','validate_solo_1c_yz60','validate_solo_1d_yz60','bench_yz60','long_fast','hot_start','pilot_route_b','b1_ref_replicas','corner_lambda140','corner_lambda140_depth260','b1_A_replicas','b1_B_replicas','comp_validation','w4_lhs_design','comp_validation_ext','b1_thetad_replicas')
+    check('plans_parse',set(plans)==set(names) and [len(plans[k]) for k in names]==[18,6,6,6,12,8,12,10,40,2,2,40,40,4,80,16,60])
     # Los planes son exactamente lo que genera make_plans.py, y todos usan el dominio centrado (sin frente torcido).
     check('plans_match_make_plans_and_all_use_centred_domain',all((HERE/'plans'/n).read_text()==text for n,text in generated_plans().items())
           and not any('--yz-margin' in a or '--source-footprint' in a for plan in plans.values() for _,a in plan))
@@ -39,7 +39,7 @@ def main():
                 r=subprocess.run([sys.executable,'-B',str(ROOT/'physispatial_tools/run.py'),*args,'--output-root',str(Path(temp)/stem),'--name',name,'--prepare-only'],capture_output=True,text=True,cwd=ROOT)
                 assert r.returncode==0,(name,r.stderr)
                 seen[name]=json.loads((Path(temp)/stem/name/'run_manifest.json').read_text())
-        check('every_plan_line_prepares_with_run_py',len(seen)==302 and all(m['domain'][2:]==[-160,200,-160,200] and m['source_voxels']==100 for m in seen.values()))
+        check('every_plan_line_prepares_with_run_py',len(seen)==362 and all(m['domain'][2:]==[-160,200,-160,200] and m['source_voxels']==100 for m in seen.values()))
         fast={n:m for n,m in seen.items() if n.startswith('fast_yz60_')}
         check('validate_fast_is_fast_config',all(m['threads']==1 and m['stop_at_ss'] and m['initial_tissue']=='compact' and m['save_interval']==100
               and m['apoptosis_rate']==6e-5 and m['diffusion']==1250 and m['drug_activation_time']==0 for m in fast.values())
@@ -140,9 +140,19 @@ def main():
                       and m['seed']==int(rows[n]['seed']) and m['diffusion']==float(rows[n]['D_um2_per_min']) and m['decay']==float(rows[n]['k_per_min'])
                       and math.isclose(m['drug_half_max'],float(rows[n]['theta_d']),rel_tol=1e-6) and math.isclose(m['tissue_front_law']['c_star'],0.145*m['drug_half_max']*(float(rows[n]['comp_factor']) if compensated else 1),rel_tol=1e-6)
                       and math.isclose(math.sqrt(m['diffusion']/m['decay']),float(rows[n]['lambda_um']),rel_tol=1e-6) and m['prism_length']<=1000 for n,m in w4.items()))
+        # Ruido frente a theta_d: 30 réplicas en cada extremo (10^-7,5 y 10^-6,5) con lambda y s de theta_ref, C* = 0,145·theta_d, 20.000 min,
+        # iguales que B1 salvo theta_d, max_time, la geometría que depende del frente y la semilla.
+        td={n:m for n,m in seen.items() if n.startswith('b1_td')}
+        check('b1_thetad_replicas_are_theta_ref_at_the_theta_d_extremes',len(td)==60
+              and sorted(m['seed'] for n,m in td.items() if n.startswith('b1_tdlo_'))==list(range(701,731))
+              and sorted(m['seed'] for n,m in td.items() if n.startswith('b1_tdhi_'))==list(range(731,761))
+              and all(m['diffusion']==1250 and m['decay']==0.1 and m['max_time']==20000 and m['concentration']==1.2e-6
+                      and math.isclose(m['drug_half_max'],10**(-7.5 if n.startswith('b1_tdlo_') else -6.5),rel_tol=1e-6)
+                      and math.isclose(m['tissue_front_law']['c_star'],0.145*m['drug_half_max'],rel_tol=1e-6)
+                      and {x:v for x,v in keep(m).items() if x!='max_time'}=={x:v for x,v in keep(b1['b1_ref_s101']).items() if x!='max_time'} for n,m in td.items()))
         # Semillas del ABC: ninguna se repite entre B1, theta_A, theta_B y el diseño, ni con 42, 43 y 44.
         abc_seeds=[m['seed'] for n,m in seen.items() if n.startswith(('b1_','w4_'))]
-        check('abc_seeds_are_unique_and_new',len(abc_seeds)==200 and len(set(abc_seeds))==200 and not set(abc_seeds)&{42,43,44})
+        check('abc_seeds_are_unique_and_new',len(abc_seeds)==260 and len(set(abc_seeds))==260 and not set(abc_seeds)&{42,43,44})
         check('bench_threads_match_names',all(m['threads']==int(n.split('_')[1][1:]) and m['max_time']==2000 for n,m in seen.items() if n.startswith('bench_')))
         # batch.py status: terminada, cortada (RUNNING sin trabajo vivo), sin empezar.
         root=Path(temp)/'status';plan=plans['validate_fast_yz60']

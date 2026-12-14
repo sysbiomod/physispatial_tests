@@ -35,6 +35,10 @@ CORNER_LAMBDA=140.0;CORNER_THETA_D=10**-7.5;S_REF=math.sqrt(1250*0.1);CORNER_DEP
 # independiente) ni con las ya hechas: 42 a 44 (ref_yz60, long_fast, hot_start, piloto y esquina) y 101 a 140 (B1, theta_ref).
 # theta_A 201 a 240, theta_B 301 a 340 y el diseño de la semana 4 (w4_lhs_design.txt) 401 a 480.
 BLOCK1=(('A',40.0,range(201,241)),('B',140.0,range(301,341)))
+# Ruido de log d_min frente a theta_d (9-12-2026): 30 réplicas en cada extremo de theta_d (10^-7,5 y 10^-6,5) con lambda y s de theta_ref
+# (D = 1.250, k = 0,1) y C* = 0,145·theta_d, hasta 20.000 min (T). Con las 40 réplicas de theta_ref (theta_d = 1e-7) en el centro, dicen si el
+# ruido de log d_min cambia con theta_d (sigma_d proporcional a lambda) o no (CV de d_min constante). Semillas 701 a 730 y 731 a 760.
+THETAD=(('lo',10**-7.5,range(701,731)),('hi',10**-6.5,range(731,761)))
 def abc_line(name,lam,s,thd,seed,max_time,depth=200,comp=1.0):
     """Una línea del plan con la configuración del ABC (la de B1) para lambda, s y theta_d: D = lambda·s, k = s/lambda, C* = 0,145·theta_d.
     comp: factor de compensación del sesgo de BioFVM, f(theta_ref)/f(theta); multiplica C y C* (así la ley coloca el tejido igual)."""
@@ -181,6 +185,11 @@ def plans():
             '# 200 µm de tejido, 1 hilo, sin --stop-at-ss), hasta 30.000 min: la ventana que acaba en 20.000 da los resúmenes y el tramo de 20.000',
             f'# a 30.000 la prueba de equivalencia del conjunto. Semillas de {seeds[0]} a {seeds[-1]}: ver BLOCK1 en make_plans.py.']+COMMON,
             [abc_line(f'b1_{tag}',lam,S_REF,1e-7,seed,30000) for seed in seeds])
+    out['b1_thetad_replicas.txt']=(['# Ruido de log d_min frente a theta_d (9-12-2026): 30 réplicas en cada extremo de theta_d, b1_tdlo (theta_d = 10^-7,5 = 3,162e-8)',
+        '# y b1_tdhi (theta_d = 10^-6,5 = 3,162e-7), con lambda = 111,8 µm y s = s_ref (D = 1.250, k = 0,1), C = 1,2e-6, C* = 0,145·theta_d y la',
+        '# configuración del ABC de B1 (200 µm de tejido, 1 hilo, sin --stop-at-ss), hasta 20.000 min (T). El centro son las 40 réplicas de',
+        '# theta_ref (b1_ref_replicas.txt). Semillas 701 a 730 (b1_tdlo) y 731 a 760 (b1_tdhi): ver THETAD en make_plans.py.']+COMMON,
+        [abc_line(f'b1_td{tag}',math.sqrt(1250/0.1),S_REF,thd,seed,20000) for tag,thd,seeds in THETAD for seed in seeds])
     out['comp_validation.txt']=(['# Validación de la compensación del sesgo de BioFVM (4-12-2026): lambda = 40 y 140 µm con s = s_ref·10^1,5 = 353,55 y',
         '# theta_d = 1e-7, con C y C* multiplicados por f(theta_ref)/f(theta) (1,288390 y 1,401696; ver COMP_VALIDATION en make_plans.py).',
         '# El resto como theta_A y theta_B (b1_A_replicas.txt y b1_B_replicas.txt), que sólo se diferencian en s: compensada, cada pareja',

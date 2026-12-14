@@ -438,3 +438,17 @@ Para que el banco del ABC quepa en el disco compartido, cada simulación del ban
 - **El 5 % que se guarda entero:** `plans/bank.py` (`choose_keep_all`) elige el 5 % de los θ del banco con una semilla fija (`BANK_KEEP_SEED`); sus réplicas van sin `--keep-last` y el CSV de θ lleva la columna `keep_all`. `bank_lines` admite un número de réplicas distinto por θ. El plan del banco lo generará `make_plans.py` cuando se conozca m* (D1).
 - **Los 500 θ con 4 réplicas** (decidido el 7-12-2026): si m* = 2, `replicas_per_theta` elige 500 θ del banco con otra semilla fija (`BANK_M4_SEED`, distinta de `BANK_KEEP_SEED`) y les da 4 réplicas, para el punto m = 4 del barrido en m; el resto lleva 2. Si m* = 4, todos llevan 4 y no hay subconjunto. El CSV de θ lleva la columna `n_replicas` (`with_bank_columns`). Las dos elecciones son independientes y pueden solaparse: un θ puede guardarse entero y llevar 4 réplicas. Con 1.200 θ, por ejemplo, coinciden 23 de los 60 que se guardan enteros (al azar se esperan 25).
 - **Análisis con la salida podada** (comprobado con cuatro réplicas de θ_ref cortadas a 20.000 min y podadas): `steady_state.py --until 20000 --counts-csv --drug-csv` y `replicate_noise.py replicas` dan los mismos resúmenes del ABC, conteos, variabilidad y suelo de ruido que con la salida completa. El perfil del fármaco usa sólo el último estado, con una diferencia relativa de 5e-5 como mucho. Cambian, como es lógico, las columnas que miran la serie entera (`n_states`, `initial_live_cells`, `minimum_live_cells`, `net_change_pct`, `first_ss_time`, `sustained_ss_time`) y `mean_live` de `cost.csv`, que sale de la ventana: para el coste, usar los agentes de `simulation.log`. La etiqueta E2 (`--e2-csv`) necesita 100 estados y no se puede calcular.
+
+## Ruido de log d_min frente a θ_d (9-12-2026)
+
+**Qué.** `plans/b1_thetad_replicas.txt` (lo genera `make_plans.py`, `THETAD`) tiene 60 simulaciones con λ = 111,8 µm y s = s_ref, como θ_ref (D = 1.250, k = 0,1):
+- `b1_tdlo_s701` a `s730`, con θ_d = 10^-7,5 (frente de la ley a 622 µm, prisma de 780 µm);
+- `b1_tdhi_s731` a `s760`, con θ_d = 10^-6,5 (frente de la ley a 365 µm, prisma de 520 µm).
+
+En todas: C = 1,2e-6, C* = 0,145·θ_d, la configuración del ABC de B1 y hasta 20.000 min. Con las 40 réplicas de θ_ref en el centro, dicen si el ruido de log d_min cambia con θ_d. `test_garnatxa.py` comprueba que son θ_ref salvo θ_d (y lo que depende del frente) y que sus semillas son nuevas.
+
+**Lanzar** desde la raíz de la copia del repositorio (`$REPO`), con `REPO`, `PYTHON` y `RUNS_ROOT` en el entorno (paso 2 de "Antes de lanzar"). Son 30 trabajos de 2 CPU con dos simulaciones por núcleo (60 CPU), en QoS `short`, con el `--time` de las simulaciones de 20.000 min:
+```bash
+sbatch --array=0-29 --qos=short --time=11:00:00 --job-name=b1_thetad physispatial_tools/garnatxa/validate_fast_config.sbatch physispatial_tools/garnatxa/plans/b1_thetad_replicas.txt
+```
+Si el plan aún no está en el repositorio, se copia a mano a `physispatial_tools/garnatxa/plans/` del clon. Queda sin seguimiento y hay que borrarlo antes del `git pull` que lo añada.
